@@ -41,8 +41,8 @@ cp ../openrec/data/test/*.csv data/test/     # if you have the example repo chec
 ```
 
 `data/` holds CSV datasets. Local model helpers save to `OPENREC_MODEL_HOME/rank/{scene}`
-when configured, otherwise to the sibling `model/rank/{scene}` if that store exists, or
-`rec-algorithm/model/rank/{scene}` as a fallback. The default scene is `default`; directories
+when configured. Otherwise the root is `OPENREC_MODEL_ROOT`, the distribution's
+`openrec/model` when present, or `rec-algorithm/model`. Each root uses `rank/{scene}`. The default scene is `default`; directories
 are created on demand. Runtime cluster releases use a separate artifact volume.
 
 Build the wheel that `rank-engine` depends on:
@@ -228,7 +228,7 @@ Generate deterministic raw inputs, then build the deployable model bundle:
 ```shell
 python tool/gen_test_data.py --output ../openrec/data/test --seed 42
 python -m tool.build_default_artifacts \
-  --data ../openrec/data/test --model-root ../model
+  --data ../openrec/data/test --model-root ../openrec/model
 ```
 
 `gen_test_data.py` creates an impression funnel with expose, stay, click, collect and buy events.
@@ -367,7 +367,7 @@ period to avoid target leakage.
 
 Serve a trained checkpoint with [rank-engine](https://github.com/open-rec/rank-engine); generated
 bootstrap artifacts for the deterministic example fixture live in
-[model](https://github.com/open-rec/model). Always deploy the fitted sidecar with its checkpoint;
+[model](https://github.com/open-rec/openrec/tree/master/model). Always deploy the fitted sidecar with its checkpoint;
 feature dimensions depend on that artifact, not a fixed dataset-wide constant.
 
 ## test
@@ -531,7 +531,7 @@ encoder; strategy and artifact names do. No other recall algorithm changes in th
 安装 `.[text]` 后执行（也可在本地 rec-algorithm 镜像的训练 Python 环境中运行）：
 
 ```bash
-python -m tool.gen_text_embedding_data --item ../openrec/data/test/item.csv --output ../model/recall/item
+python -m tool.gen_text_embedding_data --item ../openrec/data/test/item.csv --output ../openrec/model/recall/item
 ```
 
 默认仅生成 `item_title_emb.csv`（title）。显式增加 `--include-content` 可生成
@@ -596,7 +596,7 @@ the model cache as described above, then run:
 
 ```shell
 python -m tool.build_default_artifacts --data ../openrec/data/test \
-  --model-root ../model --include-text-embeddings
+  --model-root ../openrec/model --include-text-embeddings
 ```
 
 The same flag is available on `tool.gen_recall_data`. Ordinary standalone/cluster

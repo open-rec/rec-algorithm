@@ -27,19 +27,12 @@ def model_path():
 
 
 def model_home():
-    """
-    The shared model store — the sibling `model/` repo, holding rank checkpoints and feature spaces
-    so they survive across runs instead of being regenerated.
-
-    `OPENREC_MODEL_HOME` overrides it, which is what you want when `rec-algorithm` is installed as a
-    wheel (as `rank-engine` does): `__file__` then points into site-packages and the sibling repo is
-    nowhere near it. Falls back to the per-checkout directory when no shared repo is present.
-    """
-    override = os.environ.get(MODEL_HOME_ENV)
+    """Resolve an explicit store, a distribution checkout or local scratch space."""
+    override = os.environ.get(MODEL_HOME_ENV) or os.environ.get("OPENREC_MODEL_ROOT")
     if override:
         return Path(override)
-    shared = root_path().parent / "model"
-    if (shared / RANK_DIR).is_dir():
+    shared = root_path().parent / "openrec" / "model"
+    if (shared / "feature/catalog/feature.catalog.json").is_file():
         return shared
     return root_path() / "model"
 
