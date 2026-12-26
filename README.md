@@ -1,20 +1,21 @@
 # OpenRec Algorithms
 
-[v0.2.1 release notes](RELEASE_NOTES.md) · [Changelog](CHANGELOG.md)
-
 [![CI](https://github.com/open-rec/rec-algorithm/actions/workflows/ci.yml/badge.svg)](https://github.com/open-rec/rec-algorithm/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![PyTorch](https://img.shields.io/badge/PyTorch-2.10.0-EE4C2C?logo=pytorch&logoColor=white)
 ![Spark](https://img.shields.io/badge/Spark-4.0.4-E25A1C?logo=apachespark&logoColor=white)
 
-The offline side of open-rec: computes the recall tables and trains the rank model that the online
-service serves. It supports both one-machine development (pandas / gensim / torch) and scheduled
-cluster execution (Hive / Spark), with the same recall formulas and serving schemas.
+Generate retrieval tables, compute features and train ranking models for OpenRec.
+Run locally with pandas, gensim and PyTorch or prepare data on a cluster with Hive and Spark.
+The two paths share retrieval formulas and output schemas.
 
-It plays two roles:
+[OpenRec quick start](https://github.com/open-rec/openrec#quick-start) · [Install](#install) · [Execution modes](#execution-modes) · [Recall](#recall) · [Ranking](#rank) · [v0.2.1 release notes](RELEASE_NOTES.md) · [Changelog](CHANGELOG.md) · [Ask a question](https://github.com/open-rec/openrec/discussions/categories/q-a)
 
-- **a batch tool** — generate recall tables as CSV, which [openrec/init](https://github.com/open-rec/openrec/tree/master/init) loads into Redis and Elasticsearch
-- **a library** — [rank-engine](https://github.com/open-rec/rank-engine) imports `LRModel`, `UserFeature` and `ItemFeature` from it at serving time, pinned as `rec-algorithm==0.2.1`
+- **Batch jobs** produce the tables that [openrec/init](https://github.com/open-rec/openrec/tree/master/init)
+  loads at startup. Scheduled jobs write staging indexes for [rec-console](https://github.com/open-rec/rec-console)
+  to validate and activate.
+- **The Python library** supplies models and feature definitions to [rank-engine](https://github.com/open-rec/rank-engine),
+  including `LRModel`, `UserFeature` and `ItemFeature` in `rec-algorithm==0.2.1`.
 
 ## install
 
