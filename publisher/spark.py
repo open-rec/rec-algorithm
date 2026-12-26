@@ -175,8 +175,9 @@ def publish_embedding(frame, hosts, user=None, password=None, verify_certs=True,
             if not old and client.indices.exists(index=alias):
                 actions.append({"remove_index": {"index": alias}})
             actions.append({"add": {"index": name, "alias": alias}})
+        aliases = ["%s-%s" % (scene, index_suffix) for scene in sorted(signatures)]
         if not created:
-            return
+            return aliases
         if len(created) != len(signatures):
             raise ValueError("partially active embedding release, use a new revision")
         _write_embeddings(data, created, hosts, options)
@@ -199,6 +200,7 @@ def publish_embedding(frame, hosts, user=None, password=None, verify_certs=True,
                     continue
                 if client.indices.exists(index=index) and not client.indices.get_alias(index=index)[index]["aliases"]:
                     client.indices.delete(index=index)
+        return aliases
     except Exception:
         if not switching:
             for name in created.values():

@@ -333,10 +333,12 @@ def test_embedding_retry_and_multi_scene_failure_preserve_active(spark, monkeypa
     es.update_aliases.side_effect = activate
     writer = Mock(side_effect=write)
     monkeypatch.setattr(publisher, "_write_embeddings", writer)
-    publisher.publish_embedding(frame, [], revision="r001")
+    assert publisher.publish_embedding(frame, [], revision="r001") == [
+        "a-item-seq-emb-index", "b-item-seq-emb-index"]
     active = {name: docs[name] for name in serving.values()}
     assert len(active) == 2
-    publisher.publish_embedding(frame, [], revision="r001")
+    assert publisher.publish_embedding(frame, [], revision="r001") == [
+        "a-item-seq-emb-index", "b-item-seq-emb-index"]
     with pytest.raises(ValueError, match="new revision"):
         publisher.publish_embedding(frame.filter("scene = 'a'"), [], revision="r001")
     assert writer.call_count == 1

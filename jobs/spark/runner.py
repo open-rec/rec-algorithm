@@ -29,6 +29,11 @@ JOB_ROUTES = {
 def job_result(path, stdout):
     result = {"status": "success", "output": stdout[-20000:]}
     _, marker, key, missing = JOB_ROUTES[path]
+    if path == "/jobs/recall":
+        prefix = "OPENREC_SEQUENCE_ALIASES="
+        for line in stdout.splitlines():
+            if line.startswith(prefix):
+                result["sequence_aliases"] = json.loads(line[len(prefix):])
     if marker:
         lines = [line for line in stdout.splitlines() if line.startswith(marker)]
         if not lines:

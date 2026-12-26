@@ -142,6 +142,8 @@ Embedding publishes one versioned physical index per scene as
 `{scene}-item-seq-emb-index-{YYYYMMDD}-{revision}` and atomically moves the legacy serving name
 `{scene}-item-seq-emb-index` as an alias after document-count validation. The previous version is
 retained. The sequence publisher seals and counts every scene before a single alias update.
+The recall job returns the aliases in this batch as `sequence_aliases`, including on an
+identical retry. Airflow checks those aliases against the requested version and revision.
 An identical retry checks a batch checksum covering scene, item and vector, and skips all writes.
 Use a new revision for changed input or an existing index without a checksum. When a switch
 times out, verify aliases before attempting recovery. At least two versions are retained.

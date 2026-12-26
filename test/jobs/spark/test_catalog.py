@@ -13,6 +13,13 @@ from jobs.spark.recall.command import recall_command
 from jobs.spark.runner import job_result
 
 
+def test_gateway_returns_published_scene_aliases_even_when_output_is_truncated():
+    aliases = ["home-item-seq-emb-index", "shop-item-seq-emb-index"]
+    output = "OPENREC_SEQUENCE_ALIASES=" + json.dumps(aliases) + "\n" + "x" * 21000
+    assert job_result("/jobs/recall", output)["sequence_aliases"] == aliases
+    assert "sequence_aliases" not in job_result("/jobs/recall", "hot")
+
+
 def test_gateway_import_does_not_load_spark_or_models():
     subprocess.run([sys.executable, "-c", "import sys; import jobs.spark.runner; "
                     "assert not {'pyspark', 'torch', 'pandas'} & sys.modules.keys()"], check=True)
