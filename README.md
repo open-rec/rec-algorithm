@@ -1,6 +1,6 @@
 # OpenRec Algorithms
 
-[v0.2.1 release candidate](RELEASE_NOTES.md) · [Changelog](CHANGELOG.md)
+[v0.2.1 release notes](RELEASE_NOTES.md) · [Changelog](CHANGELOG.md)
 
 [![CI](https://github.com/open-rec/rec-algorithm/actions/workflows/ci.yml/badge.svg)](https://github.com/open-rec/rec-algorithm/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
