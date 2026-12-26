@@ -2,10 +2,17 @@
 
 from pyspark.sql import Window, functions as F
 
+from jobs.spark.common.io import mutation_order
+
 
 DAY_SECONDS = 86400
 WINDOW_DAYS = (1, 7, 30)
 EVENT_TYPES = ("click", "expose", "buy", "collect", "stay")
+
+
+def _event_value():
+    value = F.expr("try_cast(e.value AS DOUBLE)")
+    return F.when(F.abs(value) < F.lit(float("inf")), value).otherwise(F.lit(0.0))
 
 
 def _event_key(frame):
@@ -20,9 +27,8 @@ def _as_of_entities(labels, history, label_key, prefix):
         history.alias("h"),
         (F.col("l.%s" % label_key) == F.col("h.id"))
         & (F.col("h._effective_time") <= F.col("l._label_time")), "inner")
-    delete_order = F.when(F.upper(F.col("h._operation")) == "DELETE", 1).otherwise(0)
     window = Window.partitionBy(F.col("l._sample_id")).orderBy(
-        F.desc("h._effective_time"), F.desc(delete_order), F.desc("h.dt"))
+        *mutation_order(history, "h"))
     profile_columns = [name for name in history.columns
                        if name not in {"_effective_time", "_mutation_time", "_operation", "dt"}]
     return joined.withColumn("_row", F.row_number().over(window)).filter(
@@ -37,16 +43,15 @@ def _behavior(labels, history, entity_key, counterpart_key, label_key=None):
         keyed.alias("e"),
         (F.col("l.%s" % (label_key or entity_key)) == F.col("e.%s" % entity_key))
         & (F.col("e._effective_time") <= F.col("l._label_time")), "left")
-    delete_order = F.when(F.upper(F.col("e._operation")) == "DELETE", 1).otherwise(0)
     latest = Window.partitionBy("l._sample_id", "e._event_key").orderBy(
-        F.desc("e._effective_time"), F.desc(delete_order), F.desc("e.dt"))
+        *mutation_order(keyed, "e"))
     visible = joined.withColumn("_row", F.row_number().over(latest)).filter(
         (F.col("_row") == 1) & F.col("e._event_key").isNotNull()
         & (F.upper(F.col("e._operation")) != "DELETE")
         & (F.col("e.time") < F.col("l._label_time")))
     # Event values may contain JSON (for example legacy item exposures). Match
     # the online/local feature contract even when Spark ANSI casting is enabled.
-    value = F.coalesce(F.expr("try_cast(e.value AS DOUBLE)"), F.lit(0.0))
+    value = _event_value()
     expressions = [
         F.count("e._event_key").cast("double").alias("event_count"),
         F.sum(value).alias("event_value_sum"), F.avg(value).alias("event_value_mean"),
@@ -130,9 +135,8 @@ def _commerce(labels, event_history, item_history):
         keyed.alias("e"),
         (F.col("l.user_id") == F.col("e.user_id"))
         & (F.col("e._effective_time") <= F.col("l._label_time")), "left")
-    event_delete_order = F.when(F.upper(F.col("e._operation")) == "DELETE", 1).otherwise(0)
     latest_event = Window.partitionBy("l._sample_id", "e._event_key").orderBy(
-        F.desc("e._effective_time"), F.desc(event_delete_order), F.desc("e.dt"))
+        *mutation_order(keyed, "e"))
     visible = joined.withColumn("_event_row", F.row_number().over(latest_event)).filter(
         (F.col("_event_row") == 1) & F.col("e._event_key").isNotNull()
         & (F.upper(F.col("e._operation")) != "DELETE")
@@ -142,9 +146,8 @@ def _commerce(labels, event_history, item_history):
         item_history.alias("p"),
         (F.col("e.item_id") == F.col("p.id"))
         & (F.col("p._effective_time") <= F.col("e.time")), "left")
-    item_delete_order = F.when(F.upper(F.col("p._operation")) == "DELETE", 1).otherwise(0)
     latest_item = Window.partitionBy("l._sample_id", "e._event_key").orderBy(
-        F.desc("p._effective_time"), F.desc(item_delete_order), F.desc("p.dt"))
+        *mutation_order(item_history, "p"))
     contextual = contextual.withColumn("_item_row", F.row_number().over(latest_item)).filter(
         (F.col("_item_row") == 1)
         & (F.col("p.id").isNull() | (F.upper(F.col("p._operation")) != "DELETE")))
@@ -194,7 +197,7 @@ def _commerce(labels, event_history, item_history):
                .when(F.col("e.type") == "collect", 3.0)
                .when(F.col("e.type") == "buy", 5.0)
                .when(F.col("e.type") == "stay",
-                     F.log1p(F.greatest(F.coalesce(F.expr("try_cast(e.value AS DOUBLE)"), F.lit(0.0)),
+                     F.log1p(F.greatest(_event_value(),
                                         F.lit(0.0))))
                .otherwise(0.0))
     for field, output in (("category", "preferred_categories"),

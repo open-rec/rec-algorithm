@@ -91,7 +91,7 @@ def aggregate_event_features(events, entity="user", as_of_time=None,
                                          "fields:" + fallback)
     frame = frame.drop_duplicates("_event_identity", keep="first")
     raw_value = frame["value"] if "value" in frame else pd.Series(0.0, index=frame.index)
-    frame["value_num"] = pd.to_numeric(raw_value, errors="coerce").fillna(0.0)
+    frame["value_num"] = pd.to_numeric(raw_value, errors="coerce").replace([np.inf, -np.inf], 0).fillna(0.0)
     if "scene" not in frame:
         frame["scene"] = ""
     frame["scene"] = frame["scene"].fillna("").astype(str).str.strip().replace("", np.nan)

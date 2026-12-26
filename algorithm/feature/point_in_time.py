@@ -31,11 +31,13 @@ def resolve_event_mutations_as_of(events, observation_cutoff):
         "operation", pd.Series("INSERT", index=frame.index))).fillna("INSERT").astype(str).str.upper()
     frame["_operation"] = operation
     frame["_delete_order"] = operation.eq("DELETE").astype(int)
+    frame["_mutation_time"] = pd.to_numeric(
+        frame.get("_mutation_time", pd.Series(0, index=frame.index)), errors="coerce").fillna(0)
     visible = frame[frame["_effective_time"] <= observation_cutoff].sort_values(
-        ["_effective_time", "_delete_order"], kind="mergesort") \
+        ["_effective_time", "_mutation_time", "_delete_order"], kind="mergesort") \
         .drop_duplicates("_event_key", keep="last")
     return visible[visible["_operation"] != "DELETE"].drop(
-        columns=["_event_key", "_effective_time", "_delete_order", "_operation"], errors="ignore")
+        columns=["_event_key", "_effective_time", "_mutation_time", "_delete_order", "_operation"], errors="ignore")
 
 
 def _history_index(frame, fallback_times):
@@ -55,7 +57,9 @@ def _history_index(frame, fallback_times):
         operations = group.get("_operation", pd.Series("INSERT", index=group.index))
         group["_delete_order"] = operations.astype(str) \
             .str.upper().eq("DELETE").astype(int)
-        ordered = group.sort_values(["_effective_time", "_delete_order"], kind="mergesort")
+        group["_mutation_time"] = pd.to_numeric(
+            group.get("_mutation_time", pd.Series(0, index=group.index)), errors="coerce").fillna(0)
+        ordered = group.sort_values(["_effective_time", "_mutation_time", "_delete_order"], kind="mergesort")
         result[entity_id] = (ordered["_effective_time"].tolist(), ordered)
     return result
 
@@ -98,7 +102,9 @@ def _events_by_entity(events, key):
     operations = frame.get("_operation", pd.Series("INSERT", index=frame.index))
     frame["_delete_order"] = operations.astype(str) \
         .str.upper().eq("DELETE").astype(int)
-    frame = frame.sort_values(["_effective_time", "_delete_order"], kind="mergesort")
+    frame["_mutation_time"] = pd.to_numeric(
+        frame.get("_mutation_time", pd.Series(0, index=frame.index)), errors="coerce").fillna(0)
+    frame = frame.sort_values(["_effective_time", "_mutation_time", "_delete_order"], kind="mergesort")
     for entity_id, group in frame.groupby(key, sort=False):
         result[entity_id] = (group["_effective_time"].tolist(), group)
     return result

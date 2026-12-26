@@ -86,9 +86,11 @@ def _item_history(items):
     operations = frame.get("_operation", pd.Series("INSERT", index=frame.index))
     frame["_delete_order"] = operations.fillna("INSERT").astype(str) \
         .str.upper().eq("DELETE").astype(int)
+    frame["_mutation_time"] = pd.to_numeric(
+        frame.get("_mutation_time", pd.Series(0, index=frame.index)), errors="coerce").fillna(0)
     for item_id, rows in frame[frame["id"].notna()].groupby("id", sort=False):
         ordered = rows.sort_values(
-            ["_effective_time", "_delete_order"], kind="mergesort")
+            ["_effective_time", "_mutation_time", "_delete_order"], kind="mergesort")
         result[item_id] = (ordered["_effective_time"].tolist(), ordered)
     return result
 
@@ -133,7 +135,7 @@ def _weighted_preferences(frame, field, limit):
             continue
         weight = CATEGORY_WEIGHTS.get(str(event.get("type", "")).lower(), 0.0)
         raw_value = pd.to_numeric(event.get("value"), errors="coerce")
-        if event.get("type") == "stay" and pd.notna(raw_value) and raw_value > 0:
+        if event.get("type") == "stay" and pd.notna(raw_value) and np.isfinite(raw_value) and raw_value > 0:
             weight *= np.log1p(float(raw_value))
         values[name] = values.get(name, 0.0) + weight
     return ",".join(name for name, _ in sorted(

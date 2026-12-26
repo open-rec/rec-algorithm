@@ -51,7 +51,7 @@ def materialize_session_features(events, as_of_time, session_id=None):
             frame = frame[frame["session_id"].fillna("").astype(str) == str(session_id)]
     types = frame.get("type", pd.Series("", index=frame.index)).fillna("").astype(str)
     values = pd.to_numeric(frame.get("value", pd.Series(0, index=frame.index)),
-                           errors="coerce").fillna(0)
+                           errors="coerce").replace([np.inf, -np.inf], 0).fillna(0)
     last = float(frame["time"].max()) if not frame.empty else 0.0
     result = {
         "id": "" if session_id is None else str(session_id),

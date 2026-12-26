@@ -33,6 +33,18 @@ JSON_NAMES = {
 }
 
 
+def mutation_order(frame, alias="", history=True):
+    """Labels include the whole cutoff second. Break ties by envelope millis, then deletion."""
+    prefix = alias + "." if alias else ""
+    order = [F.desc(prefix + "_effective_time")] if history else []
+    if "_mutation_time" in frame.columns:
+        order.append(F.desc(prefix + "_mutation_time"))
+    order.append(F.desc(F.upper(F.col(prefix + "_operation")) == "DELETE"))
+    if history:
+        order.append(F.desc(prefix + "dt"))
+    return order
+
+
 def _epoch_seconds(column):
     """Normalize mutation envelopes (milliseconds) and entity/event fields (seconds)."""
     value = F.col(column) if isinstance(column, str) else column
@@ -81,7 +93,13 @@ def read_entity(spark, table, fields, date=None, cumulative=False, keep_partitio
             raise ValueError("table %s is not partitioned by dt" % table)
         frame = frame.filter(F.col("dt") <= date if cumulative else F.col("dt") == date)
     partition = [F.col("dt")] if keep_partition and "dt" in frame.columns else []
+    if keep_partition and not partition:
+        partition = [F.lit("").alias("dt")]
     if "json" not in frame.columns:
+        if keep_partition:
+            for name, default in (("_operation", "INSERT"), ("_mutation_time", 0)):
+                value = F.col(name) if name in frame.columns else F.lit(default)
+                partition.append(F.coalesce(value, F.lit(default)).alias(name))
         optional = {"session_id", "request_id", "position"}
         for name in optional.intersection(fields) - set(frame.columns):
             frame = frame.withColumn(name, F.lit(None).cast(fields[name]))
@@ -94,7 +112,7 @@ def read_entity(spark, table, fields, date=None, cumulative=False, keep_partitio
     metadata = []
     if keep_partition:
         metadata = [
-            F.coalesce(F.get_json_object("json", "$.operation"), F.lit("INSERT"))
+            F.upper(F.coalesce(F.get_json_object("json", "$.operation"), F.lit("INSERT")))
                 .alias("_operation"),
             F.coalesce(F.get_json_object("json", "$.occurredAt").cast("long"), F.lit(0))
                 .alias("_mutation_time"),
@@ -117,7 +135,7 @@ def read_events(spark, table="openrec.event_entity", date=None, cumulative=False
         "trace_id"))
     keyed = frame.withColumn("_event_key", F.coalesce(stable_event_id, traced, "id", fallback))
     window = Window.partitionBy("_event_key").orderBy(
-        F.desc("_mutation_time"), F.desc("time"), F.desc("dt"))
+        *mutation_order(frame, history=False), F.desc("time"), F.desc("dt"))
     return keyed.withColumn("_row", F.row_number().over(window)).filter(
         "_row = 1 AND _operation <> 'DELETE'") \
         .drop("_event_key", "_row", "dt", "_operation", "_mutation_time")
@@ -146,9 +164,7 @@ def resolve_event_history(frame, observation_cutoff):
     keyed = frame.filter(F.col("_effective_time") <= F.lit(observation_cutoff)) \
         .withColumn("_event_key", F.coalesce(*identities))
     window = Window.partitionBy("_event_key").orderBy(
-        F.desc("_effective_time"),
-        F.desc(F.when(F.upper(F.col("_operation")) == "DELETE", F.lit(1)).otherwise(F.lit(0))),
-        F.desc("dt"))
+        *mutation_order(frame))
     return keyed.withColumn("_row", F.row_number().over(window)) \
         .filter("_row = 1 AND upper(_operation) <> 'DELETE'") \
         .drop("_row", "_event_key", "dt", "_operation", "_mutation_time", "_effective_time")
@@ -175,7 +191,7 @@ def read_items(spark, table="openrec.item_entity", date=None, cumulative=False, 
                                 _epoch_seconds("_mutation_time")) \
             .otherwise(F.coalesce("modify_time", "pub_time", F.lit(0)))
         frame = frame.filter(effective_time <= F.lit(as_of_time))
-    window = Window.partitionBy("id").orderBy(F.desc("_mutation_time"),
+    window = Window.partitionBy("id").orderBy(*mutation_order(frame, history=False),
                                                 F.desc_nulls_last("modify_time"),
                                                 F.desc_nulls_last("pub_time"), F.desc("dt"))
     return frame.withColumn("_row", F.row_number().over(window)).filter(
@@ -210,7 +226,7 @@ def read_users(spark, table="openrec.user_entity", date=None, cumulative=False, 
                                 _epoch_seconds("_mutation_time")) \
             .otherwise(F.coalesce("login_time", "register_time", F.lit(0)))
         frame = frame.filter(effective_time <= F.lit(as_of_time))
-    window = Window.partitionBy("id").orderBy(F.desc("_mutation_time"),
+    window = Window.partitionBy("id").orderBy(*mutation_order(frame, history=False),
                                                 F.desc_nulls_last("login_time"),
                                                 F.desc_nulls_last("register_time"), F.desc("dt"))
     return frame.withColumn("_row", F.row_number().over(window)).filter(
