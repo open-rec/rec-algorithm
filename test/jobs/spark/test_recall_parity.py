@@ -267,3 +267,82 @@ def test_user_candidate_behavior_uses_candidate_identity(spark):
     assert candidate.event_buy_count == 1
     assert candidate.event_click_count == 0
     assert candidate.event_buy_price_mean == 30
+
+
+def test_mutation_millis_win_before_delete_and_business_time(spark, tmp_path):
+    from jobs.spark.common.io import read_events, read_event_history, read_item_history
+    from jobs.spark.ranking.point_in_time import _as_of_entities
+
+    second = 1700000000
+    partition = tmp_path / "dt=2023-11-14"
+    partition.mkdir()
+    rows = []
+    for key, later in [("tie", 100), ("later", 900)]:
+        for suffix, reverse in [("1", False), ("2", True)]:
+            identity = key + suffix
+            changes = [("DELETE", 100, {}), ("INSERT", later, {"pubTime": second - 5})]
+            for operation, millis, fields in reversed(changes) if reverse else changes:
+                rows.append(json.dumps(dict(
+                    schemaVersion=1, operation=operation, occurredAt=1000 * second + millis,
+                    data=dict(id=identity, eventId=identity, time=second - 1, **fields))))
+    (partition / "rows").write_text("\n".join(rows))
+    source = dict(path=str(tmp_path), date="2023-11-14")
+    labels = spark.createDataFrame([(key, second, key) for key in ["tie1", "tie2", "later1", "later2"]],
+                                   ["item_id", "_label_time", "_sample_id"])
+    for frame, column in [
+        (read_items(spark, cumulative=True, **source), "id"),
+        (read_events(spark, cumulative=True, **source), "event_id"),
+        (resolve_event_history(read_event_history(spark, **source), second), "event_id"),
+        (_as_of_entities(labels, read_item_history(spark, **source), "item_id", "it"), "_sample_id"),
+    ]:
+        assert sorted(row[0] for row in frame.select(column).collect()) == ["later1", "later2"]
+
+
+def test_embedding_retry_and_multi_scene_failure_preserve_active(spark, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from publisher import spark as publisher
+
+    frame = spark.createDataFrame(
+        [("a", "i", [1.0]), ("b", "j", [2.0])], ["scene", "item", "vector"])
+    client = Mock()
+    monkeypatch.setitem(sys.modules, "elasticsearch", SimpleNamespace(Elasticsearch=lambda *a, **kw: client))
+    indexes, serving, docs = {}, {}, {}
+    es = client.indices
+    es.exists_alias.side_effect = lambda name: name in serving
+    es.get_alias.side_effect = lambda name: {serving[name]: {}}
+    es.exists.side_effect = lambda index: index in indexes
+    es.create.side_effect = lambda index, mappings: indexes.update({index: {"mappings": mappings}})
+    es.get_mapping.side_effect = lambda index: {index: indexes[index]}
+    es.delete.side_effect = lambda index: indexes.pop(index)
+    client.count.side_effect = lambda index: {"count": len(docs[index])}
+
+    def activate(actions):
+        for action in actions:
+            if "add" in action:
+                add = action["add"]
+                serving[add["alias"]] = add["index"]
+        return {"acknowledged": True}
+
+    def write(data, created, *_):
+        for row in data.collect():
+            docs[created[row.scene]] = [row.vector] if not (row.scene == "b" and fail) else []
+
+    fail = False
+    es.update_aliases.side_effect = activate
+    writer = Mock(side_effect=write)
+    monkeypatch.setattr(publisher, "_write_embeddings", writer)
+    publisher.publish_embedding(frame, [], revision="r001")
+    active = {name: docs[name] for name in serving.values()}
+    assert len(active) == 2
+    publisher.publish_embedding(frame, [], revision="r001")
+    with pytest.raises(ValueError, match="new revision"):
+        publisher.publish_embedding(frame.filter("scene = 'a'"), [], revision="r001")
+    assert writer.call_count == 1
+    fail = True
+    with pytest.raises(RuntimeError, match="documents"):
+        publisher.publish_embedding(frame, [], revision="r002")
+    assert es.update_aliases.call_count == 1
+    assert set(indexes) == set(active)
+    assert {name: docs[name] for name in serving.values()} == active

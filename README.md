@@ -1,6 +1,6 @@
 # OpenRec Algorithms
 
-[Release v0.2.0](RELEASE_NOTES.md) · [Changelog](CHANGELOG.md)
+[v0.2.1 release candidate](RELEASE_NOTES.md) · [Changelog](CHANGELOG.md)
 
 [![CI](https://github.com/open-rec/rec-algorithm/actions/workflows/ci.yml/badge.svg)](https://github.com/open-rec/rec-algorithm/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
@@ -14,7 +14,7 @@ cluster execution (Hive / Spark), with the same recall formulas and serving sche
 It plays two roles:
 
 - **a batch tool** — generate recall tables as CSV, which [openrec/init](https://github.com/open-rec/openrec/tree/master/init) loads into Redis and Elasticsearch
-- **a library** — [rank-engine](https://github.com/open-rec/rank-engine) imports `LRModel`, `UserFeature` and `ItemFeature` from it at serving time, pinned as `rec-algorithm==0.2.0`
+- **a library** — [rank-engine](https://github.com/open-rec/rank-engine) imports `LRModel`, `UserFeature` and `ItemFeature` from it at serving time, pinned as `rec-algorithm==0.2.1`
 
 ## install
 
@@ -47,7 +47,7 @@ are created on demand. Runtime cluster releases use a separate artifact volume.
 Build the wheel that `rank-engine` depends on:
 
 ```shell
-bash package.sh                              # -> dist/rec_algorithm-0.2.0-*.whl
+bash package.sh                              # -> dist/rec_algorithm-0.2.1-*.whl
 ```
 
 ## layout
@@ -82,19 +82,19 @@ Run with the cluster's Spark installation:
 
 ```shell
 spark-submit --master spark://spark-master:7077 \
-  --py-files dist/rec_algorithm-0.2.0-py3-none-any.whl \
+  --py-files dist/rec_algorithm-0.2.1-py3-none-any.whl \
   jobs/spark/recall/job.py hot \
   --event-table openrec.event_entity \
   --date 2026-08-18 --output-table openrec.recall_hot --size 2000 --publish
 
 spark-submit --master spark://spark-master:7077 \
-  --py-files dist/rec_algorithm-0.2.0-py3-none-any.whl \
+  --py-files dist/rec_algorithm-0.2.1-py3-none-any.whl \
   jobs/spark/recall/job.py item_cf_i2i \
   --event-table openrec.event_entity \
   --date 2026-08-18 --output-table openrec.recall_item_cf_i2i --size 20 --publish
 
 spark-submit --master spark://spark-master:7077 \
-  --py-files dist/rec_algorithm-0.2.0-py3-none-any.whl \
+  --py-files dist/rec_algorithm-0.2.1-py3-none-any.whl \
   jobs/spark/recall/job.py item_seq_emb \
   --event-table openrec.event_entity \
   --date 2026-08-18 --output-table openrec.recall_item_seq_emb --vector-size 64 --publish \
@@ -141,13 +141,13 @@ is never part of the physical index name.
 Embedding publishes one versioned physical index per scene as
 `{scene}-item-seq-emb-index-{YYYYMMDD}-{revision}` and atomically moves the legacy serving name
 `{scene}-item-seq-emb-index` as an alias after document-count validation. The previous version is
-retained for rollback instead of deleting the active vector index before a replacement is ready.
+retained. The sequence publisher seals and counts every scene before a single alias update.
+An identical retry checks a batch checksum covering scene, item and vector, and skips all writes.
+Use a new revision for changed input or an existing index without a checksum. When a switch
+times out, verify aliases before attempting recovery. At least two versions are retained.
 
-Publishing the same date and revision again is idempotent when its document count matches. An
-active physical index is never deleted or overwritten; use the next revision when recomputation
-changes its contents. Index creation, activation, retention and rollback belong to `rec-console`;
-this project only computes recall data and writes documents into the staging index authorized by
-the console. In cluster mode Airflow calls the internal `rec-algorithm-runner` service, which owns
+For console-managed tables the console creates staging indexes, checks document counts and
+controls activation, retention and rollback. In cluster mode Airflow calls the internal `rec-algorithm-runner` service, which owns
 the Spark submission command while Airflow remains Docker-socket-free. Enable the
 `openrec_daily_recall` DAG for the `02:00 UTC` schedule, or trigger it with
 `{"revision":"r002"}` for a corrected daily release.

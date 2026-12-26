@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1 — release candidate, 2026-12-26
+
+- Keep envelope milliseconds when resolving training history. DELETE wins exact ties in cumulative and point-in-time readers.
+- Treat non-finite event values as zero during feature materialization.
+- Stage immutable sequence vectors, check all scenes and switch their aliases in one request. Use a new revision for changed vectors or older indexes without checksums.
+
 ## 0.2.0 — 2026-10-18
 
 - Reorganize Spark jobs and shared infrastructure while retaining cumulative mutation and feature contracts.
