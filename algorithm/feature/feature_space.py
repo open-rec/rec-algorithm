@@ -660,7 +660,7 @@ class FeatureSpace(object):
     def save(self, path):
         self._require_fitted()
         with open(path, "w") as f:
-            json.dump(self.to_dict(), f, ensure_ascii=False)
+            json.dump(self.to_dict(), f, ensure_ascii=False, sort_keys=True)
         return str(path)
 
     @classmethod

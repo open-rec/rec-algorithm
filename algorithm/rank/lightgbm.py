@@ -139,3 +139,20 @@ class LightGBMRankModel(object):
         value.model = None
         value.booster = Booster(model_file=str(path))
         return value
+
+
+def load_lightgbm_scorer(path):
+    """Only deploy single-output objectives with an explicit serving transform."""
+    from lightgbm import Booster
+
+    booster = Booster(model_file=str(path))
+    objective = booster.dump_model().get("objective", "").partition(" ")[0]
+    wrappers = {"binary": LightGBMBinaryModel, "lambdarank": LightGBMRankModel}
+    if objective not in wrappers or booster.num_model_per_iteration() != 1:
+        raise ValueError(f"unsupported serving objective: {objective}")
+    cls = wrappers[objective]
+    scorer = cls.__new__(cls)
+    scorer.booster = booster
+    scorer.model = None
+    scorer.objective = objective
+    return scorer

@@ -641,3 +641,32 @@ The serving feature CSVs use the whole pre-holdout history at the outer cutoff.
 Use `tool.check_default_artifacts --check-training` with matching training arguments and
 environment to check reuse. Compare file digests on the same runtime, excluding manifests
 that record wall-clock creation times.
+
+### Multi-window ranking on a public replay
+
+Use a verified historical bootstrap as the parent and a new output directory.
+The public adapters supply one scene with unique expose and click events. The
+trainer takes no outer holdout data. For a six-hour news horizon use
+`--horizon 21600`. The default horizon is one day.
+
+```bash
+python -m tool.train_replay_rank --data "$split/train" --parent "$bundle" --output "$work/pit"
+```
+
+In each of six consecutive windows, the decision is the user's first recorded
+request in that window. Both entity vectors exclude all events at or after the
+decision. The label covers clicks from the decision through the end of the
+window. Eligible items were already published, had prior traffic and were
+unseen by this user. Each group contains its positives and up to 96 uniformly
+sampled alternatives. The outer public projection fixes the catalog, so inner
+training is conditional on that catalog. Fit the relative-time encoder and
+model on five windows. Use the last window for validation and LambdaRank
+early stopping at NDCG@10. Both objectives use identical encoded rows.
+
+The `binary` and `lambdarank` subdirectories preserve the parent's serving
+features, recall tables and other rankers. Only item LightGBM is replaced.
+Its feature cutoff records the last fitting decision. The bundle records
+the decision range and validation boundary under `training.replay_rank`.
+These are experimental bundles for explicit evaluation. Keep the startup
+artifact root separate. Their sampled AUC describes a different prediction
+task from the bootstrap impression AUC.
