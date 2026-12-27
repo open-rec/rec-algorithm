@@ -25,7 +25,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: open-rec/openrec
-          ref: 88d1e429efbd098e960d233cf5b31573b2ff2323
+          ref: 4e8715d5dff99fc79da755f000af1a4ecf46041d
           path: example-fixture
       - name: Set up Java 21 for Spark
         uses: actions/setup-java@v5

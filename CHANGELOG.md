@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2 — 2026-12-27
+
+- Resolve the bootstrap model directory under `openrec/model` and use the feature catalog shipped with the distribution.
+- Build the sample CPU artifacts from the pinned data. Existing custom model roots and bootstrap build 19 remain supported.
+- Rebuild the Python wheel before deploying Spark jobs. Keep the training and serving feature definitions in sync.
+
 ## 0.2.1 — 2026-12-26
 
 - Keep envelope milliseconds when resolving training history. DELETE wins exact ties in cumulative and point-in-time readers.

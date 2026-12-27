@@ -9,13 +9,13 @@ Generate retrieval tables, compute features and train ranking models for OpenRec
 Run locally with pandas, gensim and PyTorch or prepare data on a cluster with Hive and Spark.
 The two paths share retrieval formulas and output schemas.
 
-[OpenRec quick start](https://github.com/open-rec/openrec#quick-start) · [Install](#install) · [Execution modes](#execution-modes) · [Recall](#recall) · [Ranking](#rank) · [v0.2.1 release notes](RELEASE_NOTES.md) · [Changelog](CHANGELOG.md) · [Ask a question](https://github.com/open-rec/openrec/discussions/categories/q-a)
+[OpenRec quick start](https://github.com/open-rec/openrec#quick-start) · [Install](#install) · [Execution modes](#execution-modes) · [Recall](#recall) · [Ranking](#rank) · [v0.2.2 release notes](RELEASE_NOTES.md) · [Changelog](CHANGELOG.md) · [Ask a question](https://github.com/open-rec/openrec/discussions/categories/q-a)
 
 - **Batch jobs** produce the tables that [openrec/init](https://github.com/open-rec/openrec/tree/master/init)
   loads at startup. Scheduled jobs write staging indexes for [rec-console](https://github.com/open-rec/rec-console)
   to validate and activate.
 - **The Python library** supplies models and feature definitions to [rank-engine](https://github.com/open-rec/rank-engine),
-  including `LRModel`, `UserFeature` and `ItemFeature` in `rec-algorithm==0.2.1`.
+  including `LRModel`, `UserFeature` and `ItemFeature` in `rec-algorithm==0.2.2`.
 
 ## install
 
@@ -48,7 +48,7 @@ are created on demand. Runtime cluster releases use a separate artifact volume.
 Build the wheel that `rank-engine` depends on:
 
 ```shell
-bash package.sh                              # -> dist/rec_algorithm-0.2.1-*.whl
+bash package.sh                              # -> dist/rec_algorithm-0.2.2-*.whl
 ```
 
 ## layout
@@ -83,19 +83,19 @@ Run with the cluster's Spark installation:
 
 ```shell
 spark-submit --master spark://spark-master:7077 \
-  --py-files dist/rec_algorithm-0.2.1-py3-none-any.whl \
+  --py-files dist/rec_algorithm-0.2.2-py3-none-any.whl \
   jobs/spark/recall/job.py hot \
   --event-table openrec.event_entity \
   --date 2026-08-18 --output-table openrec.recall_hot --size 2000 --publish
 
 spark-submit --master spark://spark-master:7077 \
-  --py-files dist/rec_algorithm-0.2.1-py3-none-any.whl \
+  --py-files dist/rec_algorithm-0.2.2-py3-none-any.whl \
   jobs/spark/recall/job.py item_cf_i2i \
   --event-table openrec.event_entity \
   --date 2026-08-18 --output-table openrec.recall_item_cf_i2i --size 20 --publish
 
 spark-submit --master spark://spark-master:7077 \
-  --py-files dist/rec_algorithm-0.2.1-py3-none-any.whl \
+  --py-files dist/rec_algorithm-0.2.2-py3-none-any.whl \
   jobs/spark/recall/job.py item_seq_emb \
   --event-table openrec.event_entity \
   --date 2026-08-18 --output-table openrec.recall_item_seq_emb --vector-size 64 --publish \
