@@ -280,7 +280,7 @@ item_feature = ItemFeature(items=items, events=events)
 
 lr_model = LRRecModel(user_feature=user_feature, item_feature=item_feature, events=events)
 lr_model.train(epoch_num=10, batch_size=256, learning_rate=0.003)
-lr_model.save()                    # -> model/rank/default/lr.pth
+lr_model.save()                    # -> rank/default/lr.pth under the selected model root
 
 lr_model.load()
 lr_model.score("user_0", ["item_0", "item_1"])
@@ -294,7 +294,7 @@ from algorithm.rank.fm import FMRecModel
 fm_model = FMRecModel(user_feature=user_feature, item_feature=item_feature,
                       events=events, factor_dim=8)
 fm_model.train(epoch_num=10, batch_size=256, learning_rate=0.003)
-fm_model.save()                    # -> model/rank/default/fm.pth
+fm_model.save()                    # -> rank/default/fm.pth under the selected model root
 ```
 
 `CandidateAwareTransformerModel` is the reusable single-objective sequence
@@ -325,14 +325,18 @@ so `FeatureSpace` is saved beside every checkpoint and must be loaded by `rank-e
 
 ### feature catalog and model feature sets
 
-`algorithm/feature/definitions/feature.catalog.json` is a generated, package-local copy of the
-global catalog owned by `model/feature/catalog/feature.catalog.json`; do not edit it directly. It
-also registers ecommerce user features derived from the Item context frozen into each event, with
-point-in-time Item-history lookup for legacy events. These include
-version visible at `event.time`: weighted category/subcategory preferences, per-action price
-mean/deviation, 1/7/30-day click and buy price means, and recent/long-term price ratios. Pandas and
+OpenRec maintains the canonical registry in `openrec/model/feature/catalog/feature.catalog.json`.
+From the workspace root, run `python3 openrec/model/feature/catalog/publish_catalog.py --check`
+to verify the generated copy at `algorithm/feature/definitions/feature.catalog.json`.
+Omit `--check` to synchronize the copies after a catalog change.
+
+Ecommerce user features use the item context frozen into each event. For legacy events,
+the lookup uses the item version visible at `event.time`. Features include weighted category
+and subcategory preferences, per-action price means and deviations, 1/7/30-day click and
+buy price means, and recent-to-long-term price ratios. Pandas and
 Spark point-in-time materializers and realtime snapshots implement the same formulas.
-contains every entity and behavioural feature OpenRec currently produces. `lr.feature-set.json` and
+
+`lr.feature-set.json` and
 `fm.feature-set.json` declare each model family's implemented feature capabilities and default
 selection. A training request can select an ordered subset of those supported features. These
 files do not replace the canonical catalog; new features require matching offline and online
