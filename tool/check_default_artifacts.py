@@ -9,7 +9,8 @@ from pathlib import Path
 from algorithm.feature.feature_catalog import FeatureCatalog
 
 SCHEMA_VERSION = 1
-BUILD_VERSION = 19
+BUILD_VERSION = 20
+EVENT_TIME_MODES = ("relative", "absolute", "drop-item-first")
 REQUIRED = tuple(
     f"rank/{target}/{family}/{name}"
     for target in ("item", "user")
@@ -40,8 +41,11 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def training_recipe(epochs, factor_dim, min_auc):
+def training_recipe(epochs, factor_dim, min_auc, event_time="absolute"):
     recipe = {"seed": 42, "epochs": epochs, "factor_dim": factor_dim, "min_auc": min_auc}
+    if event_time not in EVENT_TIME_MODES:
+        raise ValueError("unsupported event time encoding")
+    recipe["event_time"] = event_time
     value = os.environ.get("OPENREC_REPLAY_EPOCH_SECONDS", "").strip()
     if value:
         epoch = int(value)
@@ -82,8 +86,9 @@ def main():
     parser.add_argument("--epochs", type=int, default=8)
     parser.add_argument("--factor-dim", type=int, default=8)
     parser.add_argument("--min-auc", type=float, default=.70)
+    parser.add_argument("--event-time", choices=EVENT_TIME_MODES, default="absolute")
     args = parser.parse_args()
-    recipe = training_recipe(args.epochs, args.factor_dim, args.min_auc) if args.check_training else None
+    recipe = training_recipe(args.epochs, args.factor_dim, args.min_auc, args.event_time) if args.check_training else None
     raise SystemExit(0 if valid(args.data, args.model_root, recipe) else 1)
 
 

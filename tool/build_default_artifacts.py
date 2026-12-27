@@ -26,7 +26,7 @@ from tool.gen_recall_data import generate as generate_recall
 
 
 from tool.check_default_artifacts import (
-    SCHEMA_VERSION, BUILD_VERSION, REQUIRED, OPTIONAL, output_names_valid, training_recipe,
+    SCHEMA_VERSION, BUILD_VERSION, EVENT_TIME_MODES, REQUIRED, OPTIONAL, output_names_valid, training_recipe,
 )
 
 RECALL_REQUIRED = tuple(name for name in REQUIRED if name.startswith("recall/"))
@@ -103,7 +103,7 @@ def copy_optional_recall(model_root, stage, inputs):
     return copied
 
 
-def _bootstrap_space(model_type, target_type, users, candidates):
+def _bootstrap_space(model_type, target_type, users, candidates, event_time="absolute"):
     """Seed models use only features present in the deterministic CSV snapshot."""
     catalog = FeatureCatalog.load()
     supported = select_training_features(model_type, target_type)
@@ -112,11 +112,14 @@ def _bootstrap_space(model_type, target_type, users, candidates):
         selection[role] = [feature_id for feature_id in supported[role]
                            if catalog.require(feature_id)["name"] in frame
                            and frame[catalog.require(feature_id)["name"]].notna().any()]
-    return FeatureSpace.for_model(model_type, target_type, selection)
+    if event_time == "drop-item-first" and target_type == "item":
+        selection["candidate"].remove("item.event_first_time")
+    return FeatureSpace.for_model(model_type, target_type, selection,
+                                  relative_time=event_time == "relative")
 
 
 def _train(model_class, model_type, users, candidates, feature_events, labels, cutoff, stage,
-           epochs, factor_dim, min_auc, target_type="item"):
+           epochs, factor_dim, min_auc, target_type="item", event_time="absolute"):
     model_file = stage / "rank" / target_type / model_type / (model_type + ".pth")
     feature_file = stage / "rank" / target_type / model_type / (model_type + ".features.json")
     kwargs = {"factor_dim": factor_dim} if model_type == "fm" else {}
@@ -125,7 +128,7 @@ def _train(model_class, model_type, users, candidates, feature_events, labels, c
     user_features = UserFeature(users, feature_events, cutoff)
     candidate_frame = (candidate_features.items if target_type == "item"
                        else candidate_features.users)
-    space = _bootstrap_space(model_type, target_type, user_features.users, candidate_frame)
+    space = _bootstrap_space(model_type, target_type, user_features.users, candidate_frame, event_time)
     model = seeded_model(model_class, user_features, candidate_features, labels,
                         scene=target_type, model_file=model_file, feature_file=feature_file,
                         target_type=target_type, feature_space=space, **kwargs)
@@ -170,7 +173,7 @@ def _lightgbm_matrix(dataset, indices, batch_size=4096):
 
 
 def _train_lightgbm(users, candidates, feature_events, labels, cutoff, stage,
-                    min_auc, target_type="item"):
+                    min_auc, target_type="item", event_time="absolute"):
     """Train a binary LightGBM default artifact over the shared FeatureSpace."""
     model_file = stage / "rank" / target_type / "lightgbm" / "lightgbm.txt"
     feature_file = stage / "rank" / target_type / "lightgbm" / "lightgbm.features.json"
@@ -180,7 +183,7 @@ def _train_lightgbm(users, candidates, feature_events, labels, cutoff, stage,
     user_features = UserFeature(users, feature_events, cutoff)
     candidate_frame = (candidate_features.items if target_type == "item"
                        else candidate_features.users)
-    feature_space = _bootstrap_space("lightgbm", target_type, user_features.users, candidate_frame)
+    feature_space = _bootstrap_space("lightgbm", target_type, user_features.users, candidate_frame, event_time)
     dataset = EventDataSet(
         user_features, candidate_features, labels,
         feature_space=feature_space, target_type=target_type,
@@ -247,13 +250,13 @@ def _user_pair_labels(events, users):
 
 
 def build(data_dir, model_root, epochs=8, factor_dim=8, min_auc=.70, force=False,
-          include_text_embeddings=False):
+          include_text_embeddings=False, event_time="absolute"):
     data_dir, model_root = Path(data_dir).resolve(), Path(model_root).resolve()
     inputs = input_hashes(data_dir)
     catalog = catalog_provenance()
     if epochs < 1 or factor_dim < 1 or not 0 <= min_auc <= 1:
         raise ValueError("invalid bootstrap training settings")
-    recipe = training_recipe(epochs, factor_dim, min_auc)
+    recipe = training_recipe(epochs, factor_dim, min_auc, event_time)
     if not force and reusable(model_root, inputs, catalog, include_text_embeddings, recipe):
         return {"status": "reused", "model_root": str(model_root), "inputs": inputs}
     model_root.mkdir(parents=True, exist_ok=True)
@@ -287,18 +290,18 @@ def build(data_dir, model_root, epochs=8, factor_dim=8, min_auc=.70, force=False
             item_snapshot.to_csv(stage / "rank/item" / family / "item_feature.csv", index=False)
             user_snapshot.to_csv(stage / "rank/user" / family / "user_feature.csv", index=False)
         _train(LRRecModel, "lr", users, items, feature_events, labels, cutoff, stage,
-               epochs, factor_dim, min_auc, "item")
+               epochs, factor_dim, min_auc, "item", event_time)
         _train(FMRecModel, "fm", users, items, feature_events, labels, cutoff, stage,
-               epochs, factor_dim, min_auc, "item")
+               epochs, factor_dim, min_auc, "item", event_time)
         _train_lightgbm(users, items, feature_events, labels, cutoff, stage,
-                        min_auc, "item")
+                        min_auc, "item", event_time)
         user_labels = _user_pair_labels(events, users)
         _train(LRRecModel, "lr", users, users, feature_events, user_labels, cutoff, stage,
-               epochs, factor_dim, 0.0, "user")
+               epochs, factor_dim, 0.0, "user", event_time)
         _train(FMRecModel, "fm", users, users, feature_events, user_labels, cutoff, stage,
-               epochs, factor_dim, 0.0, "user")
+               epochs, factor_dim, 0.0, "user", event_time)
         _train_lightgbm(users, users, feature_events, user_labels, cutoff, stage,
-                        0.0, "user")
+                        0.0, "user", event_time)
         if reusable_recall(model_root, inputs):
             for name in RECALL_REQUIRED:
                 shutil.copy2(model_root / name, stage / name)
@@ -344,9 +347,11 @@ def main():
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--include-text-embeddings", action="store_true",
                         help="generate optional Qwen title vectors (requires text extra and weights)")
+    parser.add_argument("--event-time", choices=EVENT_TIME_MODES, default="absolute",
+                        help="compare relative time or drop-item-first against the absolute baseline")
     args = parser.parse_args()
     print(json.dumps(build(args.data, args.model_root, args.epochs, args.factor_dim,
-                           args.min_auc, args.force, args.include_text_embeddings),
+                           args.min_auc, args.force, args.include_text_embeddings, args.event_time),
                      sort_keys=True))
 
 

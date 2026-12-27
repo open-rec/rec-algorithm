@@ -323,6 +323,30 @@ scene and weight for items — plus the event snapshot statistics described belo
 explodes the tensor size. The categorical input dimension still depends on the training vocabulary,
 so `FeatureSpace` is saved beside every checkpoint and must be loaded by `rank-engine`.
 
+### Event time encoding
+
+Bootstrap build 20 records the event-time policy in the training recipe. New fitted feature
+spaces use schema 3. The loader also reads schemas 1 and 2 with their original numeric
+transforms. Deploy the matching rec-algorithm wheel to rank-engine before publishing a new
+checkpoint. The Redis snapshots, catalog IDs and catalog fingerprints stay unchanged.
+
+- `absolute` remains the default for compatibility and for comparisons across time windows.
+- `relative` uses the same source columns. For each user and candidate, the
+  `event_first_time` slot encodes history age in seconds, computed as
+  `event_last_time - event_first_time + event_recency_seconds`. Recency already encodes the
+  elapsed time since the last event, so the raw last-time slot carries `event_no_history`
+  (1 when `event_count` is zero). Missing age uses the fitted mean. An observed age of zero
+  remains distinct. The sidecar records both encoder kinds. The formula works at the
+  bootstrap snapshot and at each Spark label time without reading a wall clock.
+- `drop-item-first` is a bootstrap control that removes only `item.event_first_time` from the
+  candidate selection. It leaves the other timestamp inputs unchanged.
+
+Pass `--event-time relative` to `python -m tool.build_default_artifacts` or set
+`"event_time": "relative"` on a Spark rank job request. For a custom selection using
+relative timestamps, include first time, last time, recency and count together on each
+affected role. The encoder rejects incomplete dependencies. Keep comparison bundles
+in separate directories and use the same mode with `tool.check_default_artifacts --check-training`.
+
 ### feature catalog and model feature sets
 
 OpenRec maintains the canonical registry in `openrec/model/feature/catalog/feature.catalog.json`.
@@ -586,7 +610,7 @@ rec-console prepares `openrec-recall-query-title-emb-YYYYMMDD-rNNN`, validates t
 count, blocks writes, and atomically activates the global alias. It retains at least two
 releases for rollback. The existing per-scene sequence-vector publisher remains separate.
 
-### CPU bootstrap and optional title vectors (bundle v19)
+### CPU bootstrap and optional title vectors (bundle v20)
 
 `tool.build_default_artifacts` and `tool.gen_recall_data` now default to CPU recall
 and rank artifacts without loading a language model. They do not require transformers

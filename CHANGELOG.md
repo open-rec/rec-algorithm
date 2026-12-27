@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3 — Unreleased
+
+- Add opt-in relative event time and missing-history encoders for bootstrap and point-in-time training.
+- Pin encoding in bootstrap build 20 and read feature-space versions 1, 2 and 3.
+
 ## 0.2.2 — 2026-12-27
 
 - Resolve the bootstrap model directory under `openrec/model` and use the feature catalog shipped with the distribution.

@@ -53,7 +53,22 @@ DEFAULT_MULTI_SEP = r"[,/]"
 
 _TRUTHY = {"1", "true", "t", "yes", "y"}
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
+HISTORY_AGE = "event_age_seconds"
+NO_HISTORY = "event_no_history"
+TIME_INPUTS = {"event_first_time", "event_last_time", "event_count", "event_recency_seconds"}
+
+
+def history_age(frame):
+    """Reconstruct age at each row's snapshot, including Spark point-in-time rows."""
+    # last + recency is the snapshot clock. Subtract in seconds before
+    # casting to float32. Missing history has a separate indicator, so
+    # impute its age at the fitted mean instead of treating it as newborn.
+    first = _num_series(frame, "event_first_time")
+    last = _num_series(frame, "event_last_time")
+    recency = _num_series(frame, "event_recency_seconds")
+    count = _num_series(frame, "event_count")
+    return (last - first + recency).clip(lower=0).where(count > 0)
 
 
 def _frame(value, rows=0):
@@ -143,7 +158,7 @@ class ColumnSpec(object):
 
     @property
     def width(self):
-        if self.kind in (NUM, BOOL):
+        if self.kind in (NUM, BOOL, HISTORY_AGE, NO_HISTORY):
             return 1
         if self.kind == HASH:
             return self.hash_dim
@@ -160,6 +175,11 @@ class ColumnSpec(object):
     def _text_tokens(value):
         return re.findall(r"[^\W_]+", value.lower(), flags=re.UNICODE)
 
+    def _numeric_values(self, frame):
+        if self.kind == HISTORY_AGE:
+            return history_age(frame)
+        return _num_series(frame, self.name)
+
     def fit(self, frame):
         if self.kind == ID:
             self.categories = sorted(set(_str_series(frame, self.name)))
@@ -168,8 +188,8 @@ class ColumnSpec(object):
             for value in _str_series(frame, self.name):
                 tokens.update(self._tokenize(value))
             self.categories = sorted(tokens)
-        elif self.kind == NUM:
-            values = _num_series(frame, self.name)
+        elif self.kind in (NUM, HISTORY_AGE):
+            values = self._numeric_values(frame)
             self.mean = float(values.mean()) if values.notna().any() else 0.0
             scale = float(values.std(ddof=0)) if values.notna().any() else 0.0
             # a constant column has zero variance; dividing by it would produce
@@ -179,8 +199,11 @@ class ColumnSpec(object):
 
     def transform(self, frame):
         rows = len(frame)
-        if self.kind == NUM:
-            values = _num_series(frame, self.name).fillna(self.mean)
+        if self.kind == NO_HISTORY:
+            count = _num_series(frame, "event_count").fillna(0)
+            return (count <= 0).to_numpy(dtype=float).reshape(rows, 1)
+        if self.kind in (NUM, HISTORY_AGE):
+            values = self._numeric_values(frame).fillna(self.mean)
             # Streaming entities can be far more active than the training
             # population. Bound
             # standardized values to avoid uncontrolled FM quadratic
@@ -328,7 +351,8 @@ class FeatureSpace(object):
         self.fitted = False
 
     @classmethod
-    def for_model(cls, model_type, target_type="item", selection=None):
+    def for_model(cls, model_type, target_type="item", selection=None, *,
+                  relative_time=False):
         """
         Build an unfitted space from the model's catalog-backed feature-set
         declaration.
@@ -337,11 +361,20 @@ class FeatureSpace(object):
         chosen = select_features(model_type, target_type, selection)
         catalog = FeatureCatalog.load()
 
-        def columns(items):
+        def columns(items, entity=False):
+            # Keep the source IDs and fingerprints. Recency already represents
+            # time since the last event, freeing its raw epoch slot for a flag.
+            # Never introduce unselected dependencies into a custom subset.
+            kinds = {}
+            names = {d["column"] for _, d in items}
+            if entity and relative_time and names & {"event_first_time", "event_last_time"}:
+                if not TIME_INPUTS <= names:
+                    raise ValueError("relative event time requires " + ", ".join(sorted(TIME_INPUTS)))
+                kinds = {"event_first_time": HISTORY_AGE, "event_last_time": NO_HISTORY}
             return [
                 ColumnSpec(
                     name=definition["column"],
-                    kind=definition["kind"],
+                    kind=kinds.get(definition["column"], definition["kind"]),
                     sep=definition.get("sep", DEFAULT_MULTI_SEP),
                     feature_id=feature_id,
                     hash_dim=definition.get("hash_dim", 0),
@@ -364,8 +397,8 @@ class FeatureSpace(object):
             for key in set(sum(chosen.values(), []))
         }
         return cls(
-            user_columns=columns(source),
-            item_columns=columns(target),
+            user_columns=columns(source, entity=True),
+            item_columns=columns(target, entity=True),
             session_columns=columns(sessions),
             context_columns=columns(contexts),
             interaction_columns=columns(interactions),
@@ -535,11 +568,22 @@ class FeatureSpace(object):
     @classmethod
     def from_dict(cls, payload):
         version = payload.get("version")
-        if version not in (1, SCHEMA_VERSION):
+        if version not in (1, 2, SCHEMA_VERSION):
             raise ValueError(
                 f"unsupported feature space version {version}, "
                 f"expected {SCHEMA_VERSION}"
             )
+        for role in ("user", "item", "session", "context", "interaction"):
+            columns = payload.get(role, [])
+            derived = [(c["name"], c["kind"]) for c in columns
+                       if c["kind"] in (HISTORY_AGE, NO_HISTORY)]
+            if derived and (
+                version != SCHEMA_VERSION or role not in ("user", "item")
+                or not TIME_INPUTS <= {c["name"] for c in columns}
+                or sorted(derived) != [("event_first_time", HISTORY_AGE),
+                                       ("event_last_time", NO_HISTORY)]
+            ):
+                raise ValueError("invalid relative event time encoders")
         catalog_sha256 = payload.get("catalog_sha256")
         definitions = payload.get("feature_definitions")
         if definitions is not None:

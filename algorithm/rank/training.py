@@ -45,6 +45,7 @@ class TrainingRequest(BaseModel):
     validation_ratio: float = Field(default=0.2, gt=0, lt=1)
     min_auc: float = Field(default=0.0, ge=0, le=1)
     model_type: str = Field(default="lr", pattern="^(lr|fm|lightgbm)$")
+    event_time: str = Field(default="absolute", pattern="^(absolute|relative)$")
     factor_dim: int = Field(default=8, ge=1, le=256)
     label_observation_cutoff: int = Field(ge=0)
     input_label_count: int = Field(ge=0)
@@ -213,7 +214,8 @@ def train_release(info: TrainingRequest, artifact_root):
                 sample_items, events["time"].to_numpy()
             )
         space = FeatureSpace.for_model(
-            info.model_type, info.target_type, selection
+            info.model_type, info.target_type, selection,
+            relative_time=info.event_time == "relative",
         )
         for frame, columns in (
             (sample_users, space.user_columns),
@@ -370,6 +372,7 @@ def train_release(info: TrainingRequest, artifact_root):
                 "min_auc": info.min_auc,
                 "model_type": info.model_type,
                 "factor_dim": info.factor_dim,
+                "event_time": info.event_time,
                 "scene": info.scene,
                 "target_type": info.target_type,
                 **(

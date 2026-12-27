@@ -15,6 +15,9 @@ def rank_command(payload):
     scene = payload.get("scene", "scene_0")
     model_type = payload.get("model_type", "lr")
     target_type = payload.get("target_type", "item")
+    event_time = payload.get("event_time", "absolute")
+    if event_time not in ("absolute", "relative"):
+        raise ValueError("event_time must be absolute or relative")
     factor_dim = int(payload.get("factor_dim", 8))
     user_label_window_days = int(payload.get("user_label_window_days", 7))
     max_events = int(payload.get("max_events", 200000))
@@ -74,6 +77,8 @@ def rank_command(payload):
         model_type,
         "--target-type",
         target_type,
+        "--event-time",
+        event_time,
         "--factor-dim",
         str(factor_dim),
         "--feature-selection",

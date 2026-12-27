@@ -114,15 +114,17 @@ def test_rank_command_caps_spark_and_uses_cumulative_entity_paths():
 
 def test_rank_command_accepts_lightgbm():
     command = rank_command(
-        {"date": "2026-08-21", "model_type": "lightgbm"}
+        {"date": "2026-08-21", "model_type": "lightgbm", "event_time": "relative"}
     )
     assert command[command.index("--model-type") + 1] == "lightgbm"
+    assert command[command.index("--event-time") + 1] == "relative"
 
 
 @pytest.mark.parametrize(
     "payload",
     [
         {"date": "2026-08-21", "model_type": "deepfm"},
+        {"date": "2026-08-21", "event_time": "invalid"},
         {"date": "2026-08-21", "model_type": "fm", "factor_dim": 0},
         {
             "date": "2026-08-21",

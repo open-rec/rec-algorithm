@@ -57,6 +57,7 @@ def parser():
     result.add_argument(
         "--target-type", choices=("item", "user"), default="item"
     )
+    result.add_argument("--event-time", choices=("absolute", "relative"), default="absolute")
     result.add_argument("--factor-dim", type=int, default=8)
     result.add_argument("--max-events", type=int, default=200000)
     result.add_argument("--max-history-rows", type=int, default=5000000)
@@ -318,6 +319,7 @@ def run(args, spark=None):
                     output.write(row + "\n")
         configuration = {
             "feature_selection": args.feature_selection,
+            "event_time": args.event_time,
             "scene": args.scene,
             "version": version,
             "business_date": args.date,
