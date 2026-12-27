@@ -6,7 +6,7 @@ from tool import check_default_artifacts as checker
 from tool.build_default_artifacts import copy_optional_recall
 
 
-def test_cpu_bundle_and_optional_vectors_are_both_checksummed(tmp_path):
+def test_cpu_bundle_and_optional_vectors_are_both_checksummed(tmp_path, monkeypatch):
     data, model = tmp_path / "data", tmp_path / "model"
     data.mkdir()
     model.mkdir()
@@ -26,6 +26,17 @@ def test_cpu_bundle_and_optional_vectors_are_both_checksummed(tmp_path):
     manifest_path = model / "default.manifest.json"
     manifest_path.write_text(json.dumps(manifest))
     assert checker.valid(data, model)
+    recipe = checker.training_recipe(8, 8, .70)
+    assert not checker.valid(data, model, recipe)
+    manifest["training"] = recipe
+    manifest_path.write_text(json.dumps(manifest))
+    assert checker.valid(data, model, recipe)
+    assert not checker.valid(data, model, checker.training_recipe(9, 8, .70))
+    monkeypatch.setenv("OPENREC_REPLAY_EPOCH_SECONDS", "1651680000")
+    assert not checker.valid(data, model, checker.training_recipe(8, 8, .70))
+    monkeypatch.setenv("OPENREC_REPLAY_EPOCH_SECONDS", "1651680000000")
+    with pytest.raises(ValueError):
+        checker.training_recipe(8, 8, .70)
     optional = checker.OPTIONAL[0]
     (model / optional).write_text("title vectors")
     manifest["outputs"][optional] = checker.sha256(model / optional)

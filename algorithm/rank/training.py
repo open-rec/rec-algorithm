@@ -28,7 +28,7 @@ from algorithm.feature.point_in_time import materialize_point_in_time_samples
 from algorithm.feature.user_feature import UserFeature
 from algorithm.rank.fm import FMRecModel
 from algorithm.rank.lightgbm import LightGBMBinaryModel
-from algorithm.rank.lr import LRRecModel
+from algorithm.rank.lr import LRRecModel, TRAINING_SEED, seeded_model
 from sklearn.metrics import roc_auc_score
 
 
@@ -242,7 +242,8 @@ def train_release(info: TrainingRequest, artifact_root):
             if info.target_type == "item"
             else UserFeature(latest_items)
         )
-        rank_model = model_class(
+        rank_model = seeded_model(
+            model_class,
             user_features,
             item_features,
             events,
@@ -283,7 +284,8 @@ def train_release(info: TrainingRequest, artifact_root):
             labels = rank_model.dataset._label_values
             lightgbm_estimators = max(50, info.epochs * 100)
             lightgbm_model = LightGBMBinaryModel(
-                n_estimators=lightgbm_estimators, n_jobs=threads
+                n_estimators=lightgbm_estimators, n_jobs=threads,
+                random_state=TRAINING_SEED, deterministic=True, force_col_wise=True,
             )
             validation = None
             if len(validation_indices):
@@ -315,7 +317,7 @@ def train_release(info: TrainingRequest, artifact_root):
             model_dim = rank_model.dataset.feature_dim
         else:
             training, validation = rank_model._split(
-                val_ratio=info.validation_ratio, seed=42
+                val_ratio=info.validation_ratio, seed=TRAINING_SEED
             )
             rank_model.train(
                 epoch_num=info.epochs,
@@ -387,6 +389,7 @@ def train_release(info: TrainingRequest, artifact_root):
             "feature_until_time": info.feature_until_time
             or info.feature_cutoff_time,
             "feature_join": "per_sample_point_in_time",
+            "training_seed": TRAINING_SEED,
             "created_at": datetime.now(timezone.utc).isoformat(),
             "status": "evaluated",
             "model": model_filename,

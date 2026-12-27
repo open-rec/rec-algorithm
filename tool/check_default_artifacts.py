@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 
 from algorithm.feature.feature_catalog import FeatureCatalog
@@ -39,7 +40,18 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def valid(data_dir, model_root):
+def training_recipe(epochs, factor_dim, min_auc):
+    recipe = {"seed": 42, "epochs": epochs, "factor_dim": factor_dim, "min_auc": min_auc}
+    value = os.environ.get("OPENREC_REPLAY_EPOCH_SECONDS", "").strip()
+    if value:
+        epoch = int(value)
+        if not 0 < epoch < 10**10:
+            raise ValueError("OPENREC_REPLAY_EPOCH_SECONDS must be positive Unix seconds")
+        recipe["replay_epoch_seconds"] = epoch
+    return recipe
+
+
+def valid(data_dir, model_root, recipe=None):
     data_dir, model_root = Path(data_dir), Path(model_root)
     path = model_root / "default.manifest.json"
     if not path.is_file() or any(not (model_root / name).is_file() for name in REQUIRED):
@@ -51,6 +63,7 @@ def valid(data_dir, model_root):
                   for name in ("user.csv", "item.csv", "event.csv")}
         return (manifest.get("schema_version") == SCHEMA_VERSION
                 and manifest.get("build_version") == BUILD_VERSION
+                and (recipe is None or manifest.get("training") == recipe)
                 and manifest.get("inputs") == inputs
                 and manifest.get("catalog_version") == catalog.version
                 and manifest.get("catalog_sha256") == catalog.sha256
@@ -65,8 +78,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", required=True)
     parser.add_argument("--model-root", required=True)
+    parser.add_argument("--check-training", action="store_true")
+    parser.add_argument("--epochs", type=int, default=8)
+    parser.add_argument("--factor-dim", type=int, default=8)
+    parser.add_argument("--min-auc", type=float, default=.70)
     args = parser.parse_args()
-    raise SystemExit(0 if valid(args.data, args.model_root) else 1)
+    recipe = training_recipe(args.epochs, args.factor_dim, args.min_auc) if args.check_training else None
+    raise SystemExit(0 if valid(args.data, args.model_root, recipe) else 1)
 
 
 if __name__ == "__main__":

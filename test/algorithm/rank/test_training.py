@@ -178,3 +178,16 @@ def test_json_records_preserve_numeric_time_features(tmp_path, partitioned):
     assert rows.loc[0, "event_first_time"] == 1792048000
     assert rows.loc[0, "event_recency_time"] == pytest.approx(1.7976931348623157e308)
     assert not pd.api.types.is_datetime64_any_dtype(rows["event_first_time"])
+
+
+def test_training_initialization_is_seeded_without_advancing_the_callers_rng():
+    import torch
+    from algorithm.rank.lr import seeded_model
+
+    before = torch.get_rng_state()
+    first = seeded_model(torch.nn.Linear, 4, 2)
+    assert torch.equal(before, torch.get_rng_state())
+    torch.rand(13)
+    second = seeded_model(torch.nn.Linear, 4, 2)
+    assert torch.equal(first.weight, second.weight)
+    assert torch.equal(first.bias, second.bias)

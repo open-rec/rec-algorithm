@@ -606,3 +606,14 @@ python -m tool.build_default_artifacts --data ../openrec/data/test \
 The same flag is available on `tool.gen_recall_data`. Ordinary standalone/cluster
 bootstrap does not enable it; enabling online query embedding requires a matching
 precomputed title table and inference service. No substitute vectors are generated.
+
+### Reproducible training and historical snapshots
+
+CPU bootstrap and offline rank training use seed 42 for model initialization, shuffled
+training batches and LightGBM. Bootstrap manifests record the seed and training settings.
+For historical evaluation, set `OPENREC_REPLAY_EPOCH_SECONDS` to the outer holdout cutoff.
+Supply only events strictly before this timestamp. Fitting still uses the inner time split.
+The serving feature CSVs use the whole pre-holdout history at the outer cutoff.
+Use `tool.check_default_artifacts --check-training` with matching training arguments and
+environment to check reuse. Compare file digests on the same runtime, excluding manifests
+that record wall-clock creation times.

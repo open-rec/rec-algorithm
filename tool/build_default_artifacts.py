@@ -20,13 +20,13 @@ from algorithm.feature.feature_space import FeatureSpace
 from algorithm.feature.user_feature import UserFeature
 from algorithm.rank.fm import FMRecModel
 from algorithm.rank.lightgbm import LightGBMBinaryModel
-from algorithm.rank.lr import LRRecModel
+from algorithm.rank.lr import LRRecModel, TRAINING_SEED, seeded_model
 from algorithm.rank.lr import EventDataSet
 from tool.gen_recall_data import generate as generate_recall
 
 
 from tool.check_default_artifacts import (
-    SCHEMA_VERSION, BUILD_VERSION, REQUIRED, OPTIONAL, output_names_valid,
+    SCHEMA_VERSION, BUILD_VERSION, REQUIRED, OPTIONAL, output_names_valid, training_recipe,
 )
 
 RECALL_REQUIRED = tuple(name for name in REQUIRED if name.startswith("recall/"))
@@ -49,7 +49,7 @@ def catalog_provenance():
     return {"catalog_version": catalog.version, "catalog_sha256": catalog.sha256}
 
 
-def reusable(model_root, inputs, catalog=None, include_text_embeddings=False):
+def reusable(model_root, inputs, catalog=None, include_text_embeddings=False, recipe=None):
     root = Path(model_root)
     catalog = catalog or catalog_provenance()
     manifest_path = root / "default.manifest.json"
@@ -59,6 +59,7 @@ def reusable(model_root, inputs, catalog=None, include_text_embeddings=False):
         manifest = json.loads(manifest_path.read_text())
         return (manifest.get("schema_version") == SCHEMA_VERSION
                 and manifest.get("build_version") == BUILD_VERSION
+                and (recipe is None or manifest.get("training") == recipe)
                 and manifest.get("inputs") == inputs
                 and all(manifest.get(name) == value for name, value in catalog.items())
                 and output_names_valid(manifest.get("outputs", {}))
@@ -125,13 +126,13 @@ def _train(model_class, model_type, users, candidates, feature_events, labels, c
     candidate_frame = (candidate_features.items if target_type == "item"
                        else candidate_features.users)
     space = _bootstrap_space(model_type, target_type, user_features.users, candidate_frame)
-    model = model_class(user_features, candidate_features, labels,
+    model = seeded_model(model_class, user_features, candidate_features, labels,
                         scene=target_type, model_file=model_file, feature_file=feature_file,
                         target_type=target_type, feature_space=space, **kwargs)
     if not len(model.dataset) or model.dataset.positive_rate in (0.0, 1.0):
         raise ValueError("%s training requires non-empty click and unclicked-expose labels" % model_type)
     model.train(epoch_num=epochs, batch_size=256, val_ratio=.2)
-    _, validation = model._split(val_ratio=.2, seed=42)
+    _, validation = model._split(val_ratio=.2, seed=TRAINING_SEED)
     auc = model.evaluate(validation, batch_size=256)
     if auc is None:
         raise ValueError("%s validation AUC is undefined" % model_type)
@@ -140,6 +141,7 @@ def _train(model_class, model_type, users, candidates, feature_events, labels, c
     model.save()
     feature_space = model.dataset.feature_space
     manifest = {
+        "training_seed": TRAINING_SEED,
         "version": "default", "scene": target_type, "model_type": model_type,
         "target_type": target_type,
         "created_at": datetime.now(timezone.utc).isoformat(), "status": "evaluated",
@@ -190,7 +192,7 @@ def _train_lightgbm(users, candidates, feature_events, labels, cutoff, stage,
     x_validation, y_validation = _lightgbm_matrix(dataset, validation)
     model = LightGBMBinaryModel(
         n_estimators=300, learning_rate=.05, num_leaves=31,
-        min_child_samples=50, random_state=42,
+        min_child_samples=50, random_state=TRAINING_SEED, deterministic=True, force_col_wise=True,
     ).fit(x_train, y_train, validation=(x_validation, y_validation, None))
     predictions = model.predict_proba(x_validation)
     auc = roc_auc_score(y_validation, predictions)
@@ -199,6 +201,7 @@ def _train_lightgbm(users, candidates, feature_events, labels, cutoff, stage,
     model.save(model_file)
     dataset.feature_space.save(feature_file)
     manifest = {
+        "training_seed": TRAINING_SEED,
         "version": "default", "scene": target_type, "model_type": "lightgbm",
         "target_type": target_type,
         "created_at": datetime.now(timezone.utc).isoformat(), "status": "evaluated",
@@ -235,7 +238,7 @@ def _user_pair_labels(events, users):
     negatives["type"] = "expose"
     negatives["time"] = int(pd.to_numeric(events["time"], errors="coerce").max())
     result = pd.concat([positives, negatives], ignore_index=True)
-    result = result.sample(frac=1.0, random_state=42).reset_index(drop=True)
+    result = result.sample(frac=1.0, random_state=TRAINING_SEED).reset_index(drop=True)
     result["time"] = range(len(result))
     result["trace_id"] = ["u2u-%d" % index for index in range(len(result))]
     if result.empty or result["type"].nunique() != 2:
@@ -248,7 +251,10 @@ def build(data_dir, model_root, epochs=8, factor_dim=8, min_auc=.70, force=False
     data_dir, model_root = Path(data_dir).resolve(), Path(model_root).resolve()
     inputs = input_hashes(data_dir)
     catalog = catalog_provenance()
-    if not force and reusable(model_root, inputs, catalog, include_text_embeddings):
+    if epochs < 1 or factor_dim < 1 or not 0 <= min_auc <= 1:
+        raise ValueError("invalid bootstrap training settings")
+    recipe = training_recipe(epochs, factor_dim, min_auc)
+    if not force and reusable(model_root, inputs, catalog, include_text_embeddings, recipe):
         return {"status": "reused", "model_root": str(model_root), "inputs": inputs}
     model_root.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=".default-build-", dir=str(model_root)))
@@ -265,10 +271,17 @@ def build(data_dir, model_root, epochs=8, factor_dim=8, min_auc=.70, force=False
         feature_events = events[pd.to_numeric(events["time"], errors="coerce") < cutoff]
         labels = events[pd.to_numeric(events["time"], errors="coerce") >= cutoff]
 
-        user_snapshot = UserFeature(users, feature_events, cutoff).users.copy()
-        item_snapshot = ItemFeature(items, feature_events, cutoff).items.copy()
-        user_snapshot.insert(1, "as_of_time", cutoff)
-        item_snapshot.insert(1, "as_of_time", cutoff)
+        # Replay serves at the outer split, while fitting still uses the earlier inner split.
+        as_of = recipe.get("replay_epoch_seconds", cutoff)
+        history = feature_events
+        if "replay_epoch_seconds" in recipe:
+            if len(times) != len(events) or times.max() >= as_of:
+                raise ValueError("all replay training events must precede the replay cutoff")
+            history = events
+        user_snapshot = UserFeature(users, history, as_of).users.copy()
+        item_snapshot = ItemFeature(items, history, as_of).items.copy()
+        user_snapshot.insert(1, "as_of_time", as_of)
+        item_snapshot.insert(1, "as_of_time", as_of)
         for family in ("lr", "fm", "lightgbm"):
             user_snapshot.to_csv(stage / "rank/item" / family / "user_feature.csv", index=False)
             item_snapshot.to_csv(stage / "rank/item" / family / "item_feature.csv", index=False)
@@ -304,6 +317,7 @@ def build(data_dir, model_root, epochs=8, factor_dim=8, min_auc=.70, force=False
                     "created_at": datetime.now(timezone.utc).isoformat(),
                     "source": "rec-algorithm/tool/build_default_artifacts.py",
                     "feature_cutoff_time": cutoff, "inputs": inputs, "outputs": outputs,
+                    "training": recipe,
                     **catalog}
         for name in selected:
             target = model_root / name

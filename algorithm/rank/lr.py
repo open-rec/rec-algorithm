@@ -328,6 +328,16 @@ class LRModel(nn.Module):
         return pred
 
 
+TRAINING_SEED = 42
+
+
+def seeded_model(model_class, *args, **kwargs):
+    """Initialize a CPU training model independently of other jobs in this process."""
+    with torch.random.fork_rng(devices=[]):
+        torch.default_generator.manual_seed(TRAINING_SEED)
+        return model_class(*args, **kwargs)
+
+
 class LRRecModel(RecModel):
     def __init__(
         self,
@@ -484,7 +494,7 @@ class LRRecModel(RecModel):
         shuffle=True,
         learning_rate=0.01,
         val_ratio=0.2,
-        seed=42,
+        seed=TRAINING_SEED,
     ):
         """
         `shuffle` defaults to True: events arrive in whatever order the source
@@ -522,7 +532,8 @@ class LRRecModel(RecModel):
         losser = nn.BCELoss()
         optimizer = optim.Adam(self.model.parameters(), lr=learning_rate)
         dataloader = DataLoader(
-            dataset=train_set, batch_size=batch_size, shuffle=shuffle
+            dataset=train_set, batch_size=batch_size, shuffle=shuffle,
+            generator=torch.Generator().manual_seed(seed),
         )
         best_auc, best_state = None, None
 
