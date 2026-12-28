@@ -127,6 +127,15 @@ def read_events(spark, table="openrec.event_entity", date=None, cumulative=False
     frame = read_entity(spark, table, EVENT_FIELDS, date, cumulative, cumulative, path)
     if not cumulative:
         return frame
+    return resolve_event_mutations(frame).drop("dt")
+
+
+def resolve_event_mutations(frame):
+    """Keep the latest event per identity, including its partition for daily analytics.
+
+    A trace can span several items and actions. Prefer eventId, then use the
+    legacy scoped trace identity shared by cumulative recall.
+    """
     fallback = F.sha2(F.concat_ws("|", "user_id", "item_id", "scene", "type",
                                   F.col("time").cast("string")), 256)
     stable_event_id = F.when(F.length(F.trim(F.col("event_id"))) > 0, F.col("event_id"))
@@ -137,8 +146,8 @@ def read_events(spark, table="openrec.event_entity", date=None, cumulative=False
     window = Window.partitionBy("_event_key").orderBy(
         *mutation_order(frame, history=False), F.desc("time"), F.desc("dt"))
     return keyed.withColumn("_row", F.row_number().over(window)).filter(
-        "_row = 1 AND _operation <> 'DELETE'") \
-        .drop("_event_key", "_row", "dt", "_operation", "_mutation_time")
+        "_row = 1 AND upper(_operation) <> 'DELETE'") \
+        .drop("_event_key", "_row", "_operation", "_mutation_time")
 
 
 def read_event_history(spark, table="openrec.event_entity", date=None, path=None,

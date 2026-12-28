@@ -61,6 +61,13 @@ def main():
     actual_new = {row.item: row.score
                   for row in new(spark.createDataFrame(item_rows, item_columns), 10).collect()}
     assert actual_new == expected_new, (actual_new, expected_new)
+    snapshot = spark.createDataFrame([
+        ("active", "home", 10, True, 0), ("expiring", "home", 12, True, 21),
+        ("expired", "home", 18, True, 20), ("disabled", "home", 19, False, 0),
+        ("future", "home", 21, True, 0), ("legacy", "other", 7, True, None),
+    ], item_columns + ["status", "expire_time"])
+    selected = {r.item: (r.publish_time, r.expire_time) for r in new(snapshot, size=2, as_of=20).collect()}
+    assert selected == {"active": (10, 0), "expiring": (12, 21), "legacy": (7, 0)}, selected
     content_rows = [
         ("a", "home", "movie/action", "hero,space", "space hero"),
         ("b", "home", "movie/action", "hero", "another hero"),

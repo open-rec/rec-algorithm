@@ -65,10 +65,13 @@ def publish_recall(frame, kind, business_date, revision="r001", hosts=None, user
                     doc_id = "%s:%s" % (row.scene, row.item)
                     if kind == "new":
                         source["publish_time"] = int(row.publish_time)
+                        source["expire_time"] = int(getattr(row, "expire_time", 0) or 0)
                 yield {"_index": index, "_id": doc_id, "_source": source}
 
-        helpers.bulk(es, actions())
-        es.close()
+        try:
+            helpers.bulk(es, actions())
+        finally:
+            es.close()
 
     if release.get("writable", True):
         frame.repartition("item" if kind == "query-title-emb" else "scene").foreachPartition(write)

@@ -69,7 +69,7 @@ def test_model_feature_sets_fit_and_persist_model_metadata(
 
     assert payload["feature_set"] == expected_name
     assert payload["model_type"] == model_type
-    assert payload["catalog_version"] == 18
+    assert payload["catalog_version"] == 19
     assert len(payload["catalog_sha256"]) == 64
     assert payload["input_dim"] == loaded.dim
     assert loaded.user_columns[0].feature_id == "user.country"
@@ -318,3 +318,29 @@ def test_optional_role_must_be_a_list(invalid):
     with pytest.raises(ValueError, match="unique"):
         select_features("lr", selection={"user": ["user.age"],
                         "candidate": ["item.weight"], "session": invalid})
+
+
+def test_freshness_is_request_scoped_and_opt_in():
+    from algorithm.feature.context_feature import candidate_freshness
+    from algorithm.feature.feature_catalog import FRESHNESS_FEATURES, select_features
+
+    results = candidate_freshness([1, 1, 1, 2, 3], [100000] * 5, [99999, 99999, 1, 2, None])
+    assert results.freshness_rank_ratio.tolist() == [0.25, 0.25, 1, 0, 0]
+    assert results.published_within_24h.tolist() == [1, 1, 0, 0, 0]
+    assert not set(select_features("lightgbm")["context"]).intersection(FRESHNESS_FEATURES)
+    with pytest.raises(ValueError, match="request time"):
+        candidate_freshness([0, 0], [50, 60], [10, 20])
+
+
+def test_single_request_freshness_matches_grouped_training_on_ties_and_missing_items():
+    from algorithm.feature.context_feature import candidate_freshness, request_freshness
+
+    publications = [120000, None, 1, 99999, 99999, 13600, 13599, 0, 100000]
+    size = len(publications)
+    expected = candidate_freshness([0] * size, [100000] * size, publications)
+    actual = request_freshness(100000, publications)
+    for name in expected:
+        np.testing.assert_array_equal(actual[name], expected[name].to_numpy())
+    assert actual["published_within_24h"].tolist() == [0, 0, 0, 1, 1, 1, 0, 0, 1]
+    with pytest.raises(ValueError, match="seconds"):
+        request_freshness(1700000000000, publications)

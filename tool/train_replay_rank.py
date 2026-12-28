@@ -8,6 +8,8 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from algorithm.feature.context_feature import candidate_freshness
+from algorithm.feature.feature_catalog import FRESHNESS_FEATURES
 from algorithm.feature.feature_space import FeatureSpace
 from algorithm.rank.lightgbm import LightGBMBinaryModel, LightGBMRankModel
 from algorithm.rank.replay import FEATURES, decision_features, samples
@@ -20,7 +22,7 @@ def write(path, data):
     path.write_text(json.dumps(data, sort_keys=True, indent=2) + "\n")
 
 
-def train(data, parent, output, snapshots=6, horizon=86400, negatives=96, seed=42):
+def train(data, parent, output, snapshots=6, horizon=86400, negatives=96, seed=42, freshness=False):
     if not valid(data, parent):
         raise ValueError("parent must match the replay history")
     manifest = json.loads((parent / "default.manifest.json").read_text())
@@ -41,10 +43,15 @@ def train(data, parent, output, snapshots=6, horizon=86400, negatives=96, seed=4
         "user": ["user." + key for key in FEATURES],
         "candidate": ["item." + key for key in candidates],
     }
+    contexts = None
+    if freshness:
+        selection["context"] = list(FRESHNESS_FEATURES)
+        contexts = candidate_freshness(rows.group, rows.decision, published)
+        recipe["freshness"] = True
     fit = rows.window < snapshots - 1
     space = FeatureSpace.for_model("lightgbm", "item", selection, relative_time=True)
-    space.fit(users[fit], candidates[fit])
-    features = space.transform_candidates(users, candidates).astype(np.float32)
+    space.fit(users[fit], candidates[fit], contexts=contexts[fit] if freshness else None)
+    features = space.transform_candidates(users, candidates, contexts=contexts).astype(np.float32)
     labels, groups = rows.label.to_numpy(), rows.group.to_numpy()
     validation = features[~fit], labels[~fit], groups[~fit]
     options = {
@@ -119,4 +126,5 @@ if __name__ == "__main__":
     parser.add_argument("--snapshots", type=int, default=6)
     parser.add_argument("--horizon", type=int, default=86400)
     parser.add_argument("--negatives", type=int, default=96)
+    parser.add_argument("--freshness", action="store_true")
     train(**vars(parser.parse_args()))

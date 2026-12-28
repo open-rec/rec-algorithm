@@ -1,4 +1,5 @@
 import pandas as pd
+import pytest
 
 from algorithm.feature.item_feature import ItemFeature
 from algorithm.feature.user_feature import UserFeature
@@ -10,23 +11,28 @@ users = pd.read_csv(data_path("user.csv"), header=0)
 events = pd.read_csv(data_path("event.csv"), header=0)
 
 
-def test_train():
-    user_feature = UserFeature(users=users, events=events)
-    item_feature = ItemFeature(items=items, events=events)
-    lr_model = LRRecModel(user_feature=user_feature, item_feature=item_feature, events=events)
-    lr_model.train(epoch_num=10, batch_size=256, learning_rate=0.003)
-    lr_model.save()
+@pytest.fixture(scope="module")
+def trained(tmp_path_factory):
+    directory = tmp_path_factory.mktemp("lr")
+    inputs = dict(user_feature=UserFeature(users=users, events=events),
+                  item_feature=ItemFeature(items=items, events=events), events=events,
+                  feature_file=directory / "lr.features.json", model_file=directory / "lr.pth")
+    model = LRRecModel(**inputs)
+    model.train(epoch_num=10, batch_size=256, learning_rate=0.003)
+    model.save()
+    return inputs, model
 
 
-def test_inference():
-    user_feature = UserFeature(users=users, events=events)
-    item_feature = ItemFeature(items=items, events=events)
-    lr_model = LRRecModel(user_feature=user_feature, item_feature=item_feature, events=events)
-    lr_model.load()
+def test_train(trained):
+    _, model = trained
+    assert model.exists()
 
-    test_user = users["id"][0]
-    test_item_size = 5
-    test_items = []
-    for i in range(test_item_size):
-        test_items.append(items["id"][i])
-    lr_model.score(test_user, test_items)
+
+def test_inference(trained):
+    inputs, model = trained
+    restored = LRRecModel(**inputs)
+    restored.load()
+    reader, candidates = users["id"].iloc[0], items["id"].iloc[:5].tolist()
+    scores = restored.score(reader, candidates)
+    assert len(scores) == len(candidates)
+    assert scores == pytest.approx(model.score(reader, candidates))

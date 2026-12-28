@@ -123,3 +123,20 @@ def test_shared_java_python_golden_fixture():
     for item_id, expected_values in fixture["expected_items"].items():
         for name, expected in expected_values.items():
             assert items.loc[item_id, name] == expected
+
+
+def test_partial_live_snapshots_match_column_by_column_defaults():
+    from algorithm.feature.event_feature import event_feature_columns
+
+    profiles = pd.DataFrame({"id": ["v", "u"], "event_count": ["2", None],
+                             "event_click_rate": ["invalid", "0.5"], "weight": [8, 7]},
+                            index=[9, 3])
+    for source in (profiles, profiles.iloc[:0]):
+        original = source.copy()
+        expected = source.copy()
+        for column in event_feature_columns("user"):
+            if column not in expected:
+                expected[column] = 0.0
+            expected[column] = pd.to_numeric(expected[column], errors="coerce").fillna(0.0)
+        pd.testing.assert_frame_equal(enrich_entity_features(source, entity="item"), expected)
+        pd.testing.assert_frame_equal(source, original)

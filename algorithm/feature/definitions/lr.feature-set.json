@@ -1,7 +1,7 @@
 {
   "name": "ranking-lr-v1",
   "model_type": "lr",
-  "catalog_version": 18,
+  "catalog_version": 19,
   "user": [
     "user.country",
     "user.city",

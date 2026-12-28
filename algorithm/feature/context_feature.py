@@ -89,3 +89,43 @@ def candidate_interactions(events, candidate_ids, as_of_time):
                                                 recent_items.tail(5).tolist()),
         })
     return pd.DataFrame(rows)
+
+
+def candidate_freshness(group_ids, request_times, publication_times):
+    """Compute per-request freshness in Unix seconds, before dropping missing candidates."""
+    groups = pd.Series(np.asarray(group_ids))
+    times = pd.Series(np.asarray(request_times), dtype=float)
+    publications = pd.to_numeric(pd.Series(np.asarray(publication_times)), errors="coerce")
+    if (len(groups) != len(times) or len(publications) != len(times) or groups.isna().any()
+            or not np.isfinite(times).all() or not times.between(1, 9999999999).all()
+            or (times.groupby(groups, sort=False).nunique() != 1).any()):
+        raise ValueError("each candidate group requires one valid request time in seconds")
+    age = pd.Series(_ages(times.to_numpy(), publications.to_numpy(dtype=float)))
+    by_request = age.groupby(groups, sort=False)
+    ranks = by_request.rank(method="average").to_numpy() - 1
+    counts = by_request.transform("size").to_numpy()
+    return pd.DataFrame(_freshness(age.to_numpy(), ranks, counts, by_request.transform("min").to_numpy()))
+
+
+def _ages(times, published):
+    # Never reward a future or unknown publication.
+    return np.where((published > 0) & (published <= times), (times - published) / 3600, 24 * 365 * 10)
+
+
+def _freshness(age, ranks, counts, freshest):
+    return {
+        "candidate_age_hours_log": np.log1p(age).astype(np.float32),
+        "freshness_rank_ratio": (ranks / np.maximum(counts - 1, 1)).astype(np.float32),
+        "hours_from_freshest_log": np.log1p(age - freshest).astype(np.float32),
+        "published_within_24h": (age <= 24).astype(np.float32),
+    }
+
+
+def request_freshness(request_time, publication_times):
+    """Single-group equivalent for online batches. Include ties and absent candidates."""
+    if not isinstance(request_time, (int, float)) or not 1 <= request_time < 1e10:
+        raise ValueError("expected request time in Unix seconds")
+    age = _ages(request_time, np.asarray(publication_times, dtype=float))
+    unique, inverse, counts = np.unique(age, return_inverse=True, return_counts=True)
+    ranks = counts.cumsum() - (counts + 1) / 2
+    return _freshness(age, ranks[inverse], len(age), unique[0])

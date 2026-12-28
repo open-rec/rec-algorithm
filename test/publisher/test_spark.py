@@ -40,6 +40,25 @@ def test_publisher_refuses_empty_release_before_calling_console():
     request.assert_not_called()
 
 
+def test_new_publication_keeps_expiry_and_accepts_legacy_rows():
+    import sys
+    from types import SimpleNamespace
+    rows = [SimpleNamespace(scene="s", item="a", score=1, publish_time=30, expire_time=42),
+            SimpleNamespace(scene="s", item="b", score=0, publish_time=10)]
+    frame = Mock()
+    frame.count.return_value = len(rows)
+    frame.repartition.return_value.foreachPartition.side_effect = lambda write: write(rows)
+    client = Mock()
+    actions = []
+    client.helpers.bulk.side_effect = lambda es, values: actions.extend(values)
+    with patch.dict(sys.modules, {"elasticsearch": client}), patch(
+            "publisher.spark._console_request", side_effect=[{"index": "new-staging"}, {}]):
+        publish_recall(frame, "new", "2026-10-17")
+    assert [(a["_index"], a["_id"], a["_source"]["publish_time"], a["_source"]["expire_time"])
+            for a in actions] == [("new-staging", "s:a", 30, 42), ("new-staging", "s:b", 10, 0)]
+    client.Elasticsearch.return_value.close.assert_called_once()
+
+
 def test_search_publishers_preserve_entity_and_text_without_score():
     import sys
     from types import SimpleNamespace

@@ -9,13 +9,13 @@ Generate retrieval tables, compute features and train ranking models for OpenRec
 Run locally with pandas, gensim and PyTorch or prepare data on a cluster with Hive and Spark.
 The two paths share retrieval formulas and output schemas.
 
-[OpenRec quick start](https://github.com/open-rec/openrec#quick-start) · [Install](#install) · [Execution modes](#execution-modes) · [Recall](#recall) · [Ranking](#rank) · [v0.2.2 release notes](RELEASE_NOTES.md) · [Changelog](CHANGELOG.md) · [Ask a question](https://github.com/open-rec/openrec/discussions/categories/q-a)
+[OpenRec quick start](https://github.com/open-rec/openrec#quick-start) · [Install](#install) · [Execution modes](#execution-modes) · [Recall](#recall) · [Ranking](#rank) · [v0.2.3 release notes](RELEASE_NOTES.md) · [Changelog](CHANGELOG.md) · [Ask a question](https://github.com/open-rec/openrec/discussions/categories/q-a)
 
 - **Batch jobs** produce the tables that [openrec/init](https://github.com/open-rec/openrec/tree/master/init)
   loads at startup. Scheduled jobs write staging indexes for [rec-console](https://github.com/open-rec/rec-console)
   to validate and activate.
 - **The Python library** supplies models and feature definitions to [rank-engine](https://github.com/open-rec/rank-engine),
-  including `LRModel`, `UserFeature` and `ItemFeature` in `rec-algorithm==0.2.2`.
+  including `LRModel`, `UserFeature` and `ItemFeature` in `rec-algorithm==0.2.3`.
 
 ## install
 
@@ -48,7 +48,7 @@ are created on demand. Runtime cluster releases use a separate artifact volume.
 Build the wheel that `rank-engine` depends on:
 
 ```shell
-bash package.sh                              # -> dist/rec_algorithm-0.2.2-*.whl
+bash package.sh                              # -> dist/rec_algorithm-0.2.3-*.whl
 ```
 
 ## layout
@@ -83,19 +83,19 @@ Run with the cluster's Spark installation:
 
 ```shell
 spark-submit --master spark://spark-master:7077 \
-  --py-files dist/rec_algorithm-0.2.2-py3-none-any.whl \
+  --py-files dist/rec_algorithm-0.2.3-py3-none-any.whl \
   jobs/spark/recall/job.py hot \
   --event-table openrec.event_entity \
   --date 2026-08-18 --output-table openrec.recall_hot --size 2000 --publish
 
 spark-submit --master spark://spark-master:7077 \
-  --py-files dist/rec_algorithm-0.2.2-py3-none-any.whl \
+  --py-files dist/rec_algorithm-0.2.3-py3-none-any.whl \
   jobs/spark/recall/job.py item_cf_i2i \
   --event-table openrec.event_entity \
   --date 2026-08-18 --output-table openrec.recall_item_cf_i2i --size 20 --publish
 
 spark-submit --master spark://spark-master:7077 \
-  --py-files dist/rec_algorithm-0.2.2-py3-none-any.whl \
+  --py-files dist/rec_algorithm-0.2.3-py3-none-any.whl \
   jobs/spark/recall/job.py item_seq_emb \
   --event-table openrec.event_entity \
   --date 2026-08-18 --output-table openrec.recall_item_seq_emb --vector-size 64 --publish \
@@ -105,7 +105,10 @@ spark-submit --master spark://spark-master:7077 \
 Use `new` with `--item-table openrec.item_entity`. Output schemas are stable:
 
 - hot/new: `scene, item, score`
-- new additionally carries `publish_time` for the online time-window filter
+- new also carries `publish_time` and `expire_time` in Unix seconds. Zero expiry is unbounded.
+  Daily jobs select enabled items visible at the end of the UTC business day before
+  taking the per-scene top K. The serving reader applies expiry again at request time.
+  Existing snapshots without an expiry field remain readable.
 - item_cf_i2i: `scene, left_item, right_item, score`
 - content_i2i: `scene, left_item, right_item, score`
 - user_cf_u2i: `scene, user, item, score`
@@ -212,8 +215,11 @@ base image. Large training sets still need sufficient driver memory for pandas
 and PyTorch after Spark preparation.
 
 `POST /jobs/analytics` runs the business dashboard aggregation with four Spark cores by default.
-It scans only the selected daily event partitions, de-duplicates mutation-envelope events by trace
-identity, and returns overall PV/UV CTR, PV/UV CVR, active items and GMV plus daily trend rows.
+It reads the selected daily partitions and resolves mutations before applying the scene filter.
+Analytics and cumulative recall prefer a nonblank `eventId`. For legacy events with a trace,
+they scope `traceId` to the user, item, scene, action and event time. Without a trace, they use
+the row ID or a hash of the event fields. A retry retains its event ID. Different events can
+share a trace. The dashboard reports PV/UV CTR, PV/UV CVR, active items and GMV plus daily trends.
 
 `jobs.spark.ranking.samples.labelled_interactions` performs the large join against the same active item
 snapshot, excluding deleted-item samples before deterministic train/validation splitting.
@@ -325,10 +331,10 @@ so `FeatureSpace` is saved beside every checkpoint and must be loaded by `rank-e
 
 ### Event time encoding
 
-Bootstrap build 20 records the event-time policy in the training recipe. New fitted feature
+Bootstrap build 21 records the event-time policy in the training recipe. New fitted feature
 spaces use schema 3. The loader also reads schemas 1 and 2 with their original numeric
 transforms. Deploy the matching rec-algorithm wheel to rank-engine before publishing a new
-checkpoint. The Redis snapshots, catalog IDs and catalog fingerprints stay unchanged.
+checkpoint. Catalog 19 promotes four temporal features to online use and changes their definition versions. Rebuild sample models and verify the fitted feature references before deployment.
 
 - `absolute` remains the default for compatibility and for comparisons across time windows.
 - `relative` uses the same source columns. For each user and candidate, the
@@ -643,6 +649,13 @@ environment to check reuse. Compare file digests on the same runtime, excluding 
 that record wall-clock creation times.
 
 ### Multi-window ranking on a public replay
+
+Pass `--freshness` to `tool.train_replay_rank` to add four catalog v19 item
+features for news. Age, average tied freshness rank, distance to the freshest
+article and the 24-hour flag are computed within each decision group. Serving
+uses the ordered candidate IDs, publication timestamps and request clock.
+Generic distributed training lacks complete candidate groups and continues
+to reject these fields. Select this option only for the replay trainer.
 
 Use a verified historical bootstrap as the parent and a new output directory.
 The public adapters supply one scene with unique expose and click events. The

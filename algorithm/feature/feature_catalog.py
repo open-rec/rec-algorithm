@@ -131,6 +131,12 @@ class ModelFeatureSet(object):
         return feature_set
 
 
+FRESHNESS_FEATURES = (
+    "temporal.candidate_age_hours_log", "temporal.freshness_rank_ratio",
+    "temporal.hours_from_freshest_log", "temporal.published_within_24h",
+)
+
+
 def select_features(
     model_type, target_type="item", selection=None, families=None, scene=None
 ):
@@ -156,6 +162,11 @@ def select_features(
     result = {}
     for role, definitions in roles.items():
         allowed = dict(definitions)
+        # Publication time is only defined for item candidates. These
+        # request-level fields require explicit selection by the trainer.
+        if role == "context" and (target_type != "item" or selection is None):
+            for feature_id in FRESHNESS_FEATURES:
+                allowed.pop(feature_id, None)
         ids = list(allowed) if selection is None else selection.get(role, [])
         if (not isinstance(ids, list)
                 or any(not isinstance(value, str) for value in ids)

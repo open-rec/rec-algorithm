@@ -1,10 +1,17 @@
 import pandas as pd
+import pytest
 from torch.utils.data import Subset
 
 from algorithm.feature.item_feature import ItemFeature
 from algorithm.feature.feature_space import FeatureSpace
 from algorithm.feature.user_feature import UserFeature
 from algorithm.rank.lr import LRRecModel
+
+
+@pytest.fixture(autouse=True)
+def isolated_model_home(monkeypatch, tmp_path):
+    # A developer's saved vocabulary must not pre-fit these synthetic splits.
+    monkeypatch.setenv("OPENREC_MODEL_HOME", str(tmp_path))
 
 
 def test_validation_split_holds_out_newest_events():

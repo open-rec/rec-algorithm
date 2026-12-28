@@ -197,6 +197,9 @@ class ColumnSpec(object):
             self.scale = scale if scale > 1e-12 else 1.0
         return self
 
+    def normalize(self, values):
+        return np.clip((values - self.mean) / self.scale, -3.0, 3.0)
+
     def transform(self, frame):
         rows = len(frame)
         if self.kind == NO_HISTORY:
@@ -209,9 +212,7 @@ class ColumnSpec(object):
             # standardized values to avoid uncontrolled FM quadratic
             # extrapolation while keeping
             # ordinary observations unchanged.
-            normalized = np.clip(
-                (values.values - self.mean) / self.scale, -3.0, 3.0
-            )
+            normalized = self.normalize(values.values)
             return normalized.reshape(rows, 1)
         if self.kind == BOOL:
             return np.asarray(_bool_series(frame, self.name)).reshape(rows, 1)
@@ -497,6 +498,20 @@ class FeatureSpace(object):
     def transform_contexts(self, contexts):
         self._require_fitted()
         return self._transform(self.context_columns, contexts)
+
+    def transform_dense_context(self, values):
+        """Encode prevalidated numeric and binary arrays without constructing a DataFrame."""
+        self._require_fitted()
+        parts = []
+        for column in self.context_columns:
+            array = values[column.name]
+            if column.kind == NUM:
+                parts.append(column.normalize(array))
+            elif column.kind == BOOL:
+                parts.append(array != 0)
+            else:
+                raise ValueError("dense context requires numeric or binary columns")
+        return np.column_stack(parts)
 
     def transform_interactions(self, interactions):
         self._require_fitted()

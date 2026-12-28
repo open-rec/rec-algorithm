@@ -1,7 +1,7 @@
 {
   "name": "ranking-fm-v1",
   "model_type": "fm",
-  "catalog_version": 18,
+  "catalog_version": 19,
   "user": [
     "user.country",
     "user.city",

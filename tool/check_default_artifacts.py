@@ -9,7 +9,7 @@ from pathlib import Path
 from algorithm.feature.feature_catalog import FeatureCatalog
 
 SCHEMA_VERSION = 1
-BUILD_VERSION = 20
+BUILD_VERSION = 21
 EVENT_TIME_MODES = ("relative", "absolute", "drop-item-first")
 REQUIRED = tuple(
     f"rank/{target}/{family}/{name}"

@@ -164,8 +164,14 @@ def enrich_entity_features(entities, events=None, entity="user", as_of_time=None
         result = result.drop(columns=[c for c in feature_columns if c in result.columns])
         result = result.merge(aggregated, how="left", left_on="id", right_on=f"{entity}_id")
         result = result.drop(columns=[f"{entity}_id"], errors="ignore")
-    for column in feature_columns:
-        if column not in result.columns:
-            result[column] = 0.0
-        result[column] = pd.to_numeric(result[column], errors="coerce").fillna(0.0)
+    # New entities often have no event history. Allocate their zero columns
+    # together instead of inserting and converting each constant separately.
+    missing = []
+    for column in dict.fromkeys(feature_columns):
+        if column in result.columns:
+            result[column] = pd.to_numeric(result[column], errors="coerce").fillna(0.0)
+        else:
+            missing.append(column)
+    if missing:
+        result = result.reindex(columns=[*result.columns, *missing], fill_value=0.0)
     return result

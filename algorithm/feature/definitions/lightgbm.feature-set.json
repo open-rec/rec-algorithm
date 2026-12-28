@@ -2,7 +2,7 @@
   "schema_version": 1,
   "name": "ranking-lightgbm-v1",
   "model_type": "lightgbm",
-  "catalog_version": 18,
+  "catalog_version": 19,
   "families": [
     "attribute",
     "content",
@@ -146,7 +146,11 @@
     "context.request_weekday_cos",
     "context.device_type",
     "context.is_subscriber",
-    "context.is_authenticated"
+    "context.is_authenticated",
+    "temporal.candidate_age_hours_log",
+    "temporal.freshness_rank_ratio",
+    "temporal.hours_from_freshest_log",
+    "temporal.published_within_24h"
   ],
   "interaction": [
     "interaction.user_item_click_count_log"

@@ -1,11 +1,10 @@
-# rec-algorithm v0.2.2
+# rec-algorithm v0.2.3
 
-Part of the OpenRec v0.2.2 source distribution.
+Part of the OpenRec v0.2.3 source distribution.
 
-- Resolve the bootstrap model directory under `openrec/model` and use the feature catalog shipped with the distribution.
-- Build the sample CPU artifacts from the pinned data. Existing custom model roots and bootstrap build 19 remain supported.
-- Rebuild the Python wheel before deploying Spark jobs. Keep the training and serving feature definitions in sync.
+- Build daily New snapshots using the UTC business cutoff, publication time and expiry. Resolve event mutations before filtering analytics and cumulative recall by scene.
+- Use catalog 19 with online support for four temporal features. Bootstrap build 21 records the event-time policy. Relative event time and explicit missing history are opt-in.
+- Read fitted feature-space schemas 1, 2 and 3. Preserve each checkpoint and its own fitted feature space together. Regenerate sample artifacts when moving from v0.2.2.
+- Support reproducible offline replay training for comparisons of ranking objectives.
 
-Use the [pinned component set](https://github.com/open-rec/openrec/blob/v0.2.2/release/openrec.json)
-and the [upgrade and rollback guide](https://github.com/open-rec/openrec/blob/v0.2.2/RELEASE_NOTES.md).
-See the [changelog](https://github.com/open-rec/rec-algorithm/blob/v0.2.2/CHANGELOG.md).
+See the [component guide](README.md) for setup and configuration.

@@ -1,6 +1,7 @@
 """Adapters from shared job inputs/options to independent recall formulas."""
 
 import os
+from datetime import datetime, timedelta, timezone
 
 from . import collaborative, content, embedding, popularity
 
@@ -10,7 +11,9 @@ def hot(inputs, args):
 
 
 def new(inputs, args):
-    return popularity.new(inputs.items, args.size)
+    day = datetime.strptime(args.date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+    cutoff = int((day + timedelta(days=1)).timestamp()) - 1
+    return popularity.new(inputs.items, args.size, as_of=cutoff)
 
 
 def item_cf_i2i(inputs, args):

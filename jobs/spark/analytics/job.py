@@ -4,10 +4,10 @@ import argparse
 import json
 import re
 
-from pyspark.sql import Window, functions as F
+from pyspark.sql import functions as F
 
 from jobs.spark.common.session import get_spark
-from jobs.spark.common.io import EVENT_FIELDS, read_entity
+from jobs.spark.common.io import EVENT_FIELDS, read_entity, resolve_event_mutations
 
 
 def parser():
@@ -69,16 +69,12 @@ def run(args, spark=None):
     events = read_entity(spark, "openrec.event_entity", EVENT_FIELDS,
                          keep_partition=True, path=args.event_path) \
         .filter((F.col("dt") >= args.date_from) & (F.col("dt") <= args.date_to))
+    # Resolve before filtering so a scene change or an ID-only delete
+    # cannot leave an earlier version in the requested scene.
+    events = resolve_event_mutations(events)
     if args.scene:
         events = events.filter(F.col("scene") == args.scene)
-    fallback = F.sha2(F.concat_ws("|", "user_id", "item_id", "scene", "type",
-                                  F.col("time").cast("string")), 256)
-    keyed = events.withColumn("_event_key", F.coalesce("trace_id", "id", fallback))
-    window = Window.partitionBy("_event_key").orderBy(
-        F.desc("_mutation_time"), F.desc("time"), F.desc("dt"))
-    metrics = _metrics(keyed.withColumn("_row", F.row_number().over(window))
-                       .filter("_row = 1 AND _operation <> 'DELETE'")
-                       .drop("_row", "_event_key"))
+    metrics = _metrics(events)
     summary = _summary(metrics)
     daily = []
     for row in metrics.groupBy("dt").agg(

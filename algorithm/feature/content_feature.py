@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 
 
-def _epoch_seconds(values):
+def epoch_seconds(values):
     """Parse epoch seconds/milliseconds or timestamp strings into UTC seconds."""
     numeric = pd.to_numeric(values, errors="coerce")
     seconds = numeric.where(numeric.abs() < 100_000_000_000, numeric / 1000)
@@ -39,10 +39,10 @@ def enrich_item_content_features(items, as_of_time=None):
         result[name] = result[name].fillna("")
     if "pub_time" not in result:
         result["pub_time"] = np.nan
-    published = _epoch_seconds(result["pub_time"])
+    published = epoch_seconds(result["pub_time"])
     if as_of_time is None:
         if "_as_of_time" in result:
-            as_of = _epoch_seconds(result["_as_of_time"])
+            as_of = epoch_seconds(result["_as_of_time"])
         else:
             as_of = pd.Series(
                 pd.Timestamp.now(tz="UTC").timestamp(), index=result.index

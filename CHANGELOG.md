@@ -1,9 +1,11 @@
 # Changelog
 
-## 0.2.3 — Unreleased
+## 0.2.3 — 2026-12-28
 
-- Add opt-in relative event time and missing-history encoders for bootstrap and point-in-time training.
-- Pin encoding in bootstrap build 20 and read feature-space versions 1, 2 and 3.
+- Build daily New snapshots using the UTC business cutoff, publication time and expiry. Resolve event mutations before filtering analytics and cumulative recall by scene.
+- Use catalog 19 with online support for four temporal features. Bootstrap build 21 records the event-time policy. Relative event time and explicit missing history are opt-in.
+- Read fitted feature-space schemas 1, 2 and 3. Preserve each checkpoint and its own fitted feature space together. Regenerate sample artifacts when moving from v0.2.2.
+- Support reproducible offline replay training for comparisons of ranking objectives.
 
 ## 0.2.2 — 2026-12-27
 
