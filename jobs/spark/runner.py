@@ -93,7 +93,8 @@ class Handler(BaseHTTPRequestHandler):
             self._write(400, {"error": str(error)})
             return
         if not JOB_LOCK.acquire(blocking=False):
-            self._write(409, {"error": "another recall job is running"})
+            # This is the only retryable rejection. The job has not started.
+            self._write(409, {"reason": "runner_busy", "error": "another Spark job is running"})
             return
         try:
             process = subprocess.run(

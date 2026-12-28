@@ -221,3 +221,20 @@ def test_user_search_has_separate_output_and_target():
     assert command[command.index("--target-type") + 1] == "user"
     assert command[command.index("--output-path") + 1].endswith("/recall/user_text_search")
     assert command[command.index("--text-columns") + 1] == "name,gender,country,city,tags"
+
+
+def test_busy_rejection_precedes_execution(monkeypatch):
+    import io
+    from unittest.mock import Mock
+    from jobs.spark import runner
+
+    request = Mock(path="/jobs/rank/train", headers={"Content-Length": "2"}, rfile=io.BytesIO(b"{}"))
+    monkeypatch.setitem(runner.JOB_ROUTES, request.path, (lambda _: ["train"], None, None, None))
+    execute = Mock()
+    monkeypatch.setattr(runner.subprocess, "run", execute)
+    with runner.JOB_LOCK:
+        runner.Handler.do_POST(request)
+    request._write.assert_called_once()
+    status, rejection = request._write.call_args.args
+    assert status == 409 and rejection["reason"] == "runner_busy"
+    execute.assert_not_called()
