@@ -16,6 +16,9 @@ def parser():
     result.add_argument("--date-to", required=True)
     result.add_argument("--scene", default="")
     result.add_argument("--event-path", default="hdfs://namenode:8020/openrec/hive/event")
+    result.add_argument("--ab-id")
+    result.add_argument("--revision", type=int)
+    result.add_argument("--experiment-path")
     return result
 
 
@@ -72,6 +75,11 @@ def run(args, spark=None):
     # Resolve before filtering so a scene change or an ID-only delete
     # cannot leave an earlier version in the requested scene.
     events = resolve_event_mutations(events)
+    if getattr(args, "ab_id", None):
+        from jobs.spark.analytics.experiments import experiment_report
+        result = experiment_report(spark, events, args)
+        print("OPENREC_ANALYTICS=" + json.dumps(result, sort_keys=True))
+        return result
     if args.scene:
         events = events.filter(F.col("scene") == args.scene)
     metrics = _metrics(events)

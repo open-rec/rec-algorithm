@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.5 — 2026-12-29
+
+- Compute per-revision experiment reports in Spark from decision, outcome and behavior history.
+- Resolve behavior mutations and validate trace, user, scene, item and position before counting exposures or clicks.
+
 ## 0.2.3 — 2026-12-28
 
 - Build daily New snapshots using the UTC business cutoff, publication time and expiry. Resolve event mutations before filtering analytics and cumulative recall by scene.

@@ -2,7 +2,7 @@ from setuptools import setup, find_packages
 
 setup(
     name='rec-algorithm',
-    version='0.2.3',
+    version='0.2.5',
     packages=find_packages(),
     include_package_data=True,
     package_data={'algorithm.feature.definitions': ['*.json']},
