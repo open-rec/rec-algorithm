@@ -30,6 +30,6 @@ For a first local run, [install the package and copy the sample data](docs/devel
 | [Cluster training](docs/training.md) | Prepare point-in-time samples, fit an encoder and configure the training image. |
 | [Analytics and experiments](docs/analytics.md) | Compute business metrics and group A/B outcomes by revision. |
 
-[Extend a Spark job](jobs/spark) · [Feature catalog](https://github.com/open-rec/openrec/tree/master/model/feature/catalog)
+[Extend a Spark job](spark) · [Feature catalog](https://github.com/open-rec/openrec/tree/master/model/feature/catalog)
 
 [OpenRec quick start](https://github.com/open-rec/openrec#quick-start) · [Release notes](RELEASE_NOTES.md) · [Changelog](CHANGELOG.md) · [Q&A](https://github.com/open-rec/openrec/discussions/categories/q-a)

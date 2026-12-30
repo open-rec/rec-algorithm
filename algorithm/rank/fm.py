@@ -1,11 +1,8 @@
-from pathlib import Path
-
 import torch
 import torch.nn as nn
 
-from algorithm.feature.feature_space import FeatureSpace
-from algorithm.rank.lr import LRRecModel
-from algorithm.utils.file_util import DEFAULT_SCENE, feature_path, rank_model_path
+from algorithm.rank.torch_model import TorchRecModel
+from algorithm.utils.file_util import DEFAULT_SCENE
 
 
 MODEL_FILENAME = "fm.pth"
@@ -36,16 +33,15 @@ class FMModel(nn.Module):
         return torch.sigmoid(linear + interactions)
 
 
-class FMRecModel(LRRecModel):
-    """FM training and scoring with the same dataset and online feature contract as LR."""
+class FMRecModel(TorchRecModel):
+    family = "fm"
 
     def __init__(self, user_feature=None, item_feature=None, events=None, feature_space=None,
                  scene=DEFAULT_SCENE, model_file=None, feature_file=None, factor_dim=8,
                  target_type="item", sample_users=None, sample_items=None,
                  sample_sessions=None, sample_contexts=None, sample_interactions=None,
                  validation_ratio=.2):
-        model_file = model_file or rank_model_path(scene) / MODEL_FILENAME
-        feature_file = feature_file or feature_path(scene) / FEATURE_FILENAME
+        self.factor_dim = factor_dim
         super().__init__(user_feature=user_feature, item_feature=item_feature, events=events,
                          feature_space=feature_space, scene=scene, model_file=model_file,
                          feature_file=feature_file, model_type="fm", target_type=target_type,
@@ -53,22 +49,15 @@ class FMRecModel(LRRecModel):
                          sample_sessions=sample_sessions, sample_contexts=sample_contexts,
                          sample_interactions=sample_interactions,
                          validation_ratio=validation_ratio)
-        self.model = FMModel(dim=self.dataset.feature_dim, factor_dim=factor_dim)
 
-    def load(self):
-        feature_file = Path(self.feature_file)
-        if feature_file.exists():
-            self.dataset.rebind_space(FeatureSpace.load(feature_file))
+    def _build_model(self, dim, state=None):
+        if state is None:
+            # The 0.2.x trainer consumed one linear weight per input and one bias
+            # before FM initialization. Keep seeded CPU runs reproducible.
+            torch.rand(dim + 1)
+            return FMModel(dim=dim, factor_dim=self.factor_dim)
 
-        state = torch.load(self.model_file, map_location="cpu")
-        checkpoint_dim = state.get("linear.weight", torch.empty(1, 0)).shape[-1]
         factors = state.get("factors")
-        if factors is None or factors.ndim != 2:
-            raise ValueError("FM checkpoint does not contain a two-dimensional factors tensor")
-        if checkpoint_dim != self.dataset.feature_dim or factors.shape[0] != checkpoint_dim:
-            raise ValueError(
-                f"{self.model_file} was trained with dim={checkpoint_dim}, but the current feature "
-                f"space yields dim={self.dataset.feature_dim}. Use its {FEATURE_FILENAME} sidecar.")
-        self.model = FMModel(dim=checkpoint_dim, factor_dim=factors.shape[1])
-        self.model.load_state_dict(state)
-        self.model.eval()
+        if factors is None or factors.ndim != 2 or factors.shape[0] != dim:
+            raise ValueError(f"FM checkpoint must contain factors of shape ({dim}, factor_dim)")
+        return FMModel(dim=dim, factor_dim=factors.shape[1])

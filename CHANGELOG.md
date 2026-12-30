@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.7 — 2026-12-30
+
+- Group recall jobs, ranking samples, analytics and Elasticsearch publication under `spark`. Share snapshot loading and Spark submission helpers.
+- Use a single recall catalog for job dispatch, supported algorithms and output tables.
+- Share the PyTorch training and scoring code between LR and FM while preserving their separate model architectures.
+- Keep feature catalog 19, bootstrap format 21 and the existing runner HTTP contract.
+
 ## 0.2.5 — 2026-12-29
 
 - Identify pre-execution Spark capacity conflicts with HTTP 409 and `reason=runner_busy`.

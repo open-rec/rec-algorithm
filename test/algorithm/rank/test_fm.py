@@ -52,3 +52,20 @@ def test_fm_reuses_feature_sidecar_and_round_trips(tmp_path):
     loaded.load()
     assert loaded.model.factor_dim == 4
     assert loaded.score("u1", ["i1", "i2"]) == expected
+
+
+def test_fm_preserves_seeded_initial_weights(tmp_path):
+    from algorithm.rank.torch_model import TRAINING_SEED, seeded_model
+
+    users, items, events = frames()
+    ranker = seeded_model(
+        FMRecModel, UserFeature(users), ItemFeature(items), events,
+        feature_file=tmp_path / "fm.features.json", factor_dim=4,
+    )
+    dim = ranker.dataset.feature_dim
+    with torch.random.fork_rng(devices=[]):
+        torch.default_generator.manual_seed(TRAINING_SEED)
+        torch.nn.Linear(dim, 1)  # Historical initialization before the FM layer.
+        expected = FMModel(dim, factor_dim=4)
+    for name, weight in expected.state_dict().items():
+        assert torch.equal(ranker.model.state_dict()[name], weight)

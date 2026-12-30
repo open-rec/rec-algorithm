@@ -52,7 +52,7 @@ and PyTorch after Spark preparation.
 
 ## Sample contract
 
-`jobs.spark.ranking.samples.labelled_interactions` performs the large join against the same active item
+`spark.ranking.samples.labelled_interactions` performs the large join against the same active item
 snapshot, excluding deleted-item samples before deterministic train/validation splitting.
 PyTorch/FeatureSpace training remains the model contract so its checkpoint is still
 loadable by rank-engine; distributed sample preparation does not introduce an incompatible Spark
