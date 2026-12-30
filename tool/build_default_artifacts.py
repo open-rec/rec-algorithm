@@ -10,18 +10,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
-import numpy as np
 from sklearn.metrics import roc_auc_score
-from torch.utils.data import DataLoader, Subset
 
 from algorithm.feature.item_feature import ItemFeature
 from algorithm.feature.feature_catalog import FeatureCatalog, select_training_features
 from algorithm.feature.feature_space import FeatureSpace
 from algorithm.feature.user_feature import UserFeature
+from algorithm.rank.dataset import EventDataSet
 from algorithm.rank.fm import FMRecModel
 from algorithm.rank.lightgbm import LightGBMBinaryModel
-from algorithm.rank.lr import LRRecModel, TRAINING_SEED, seeded_model
-from algorithm.rank.lr import EventDataSet
+from algorithm.rank.lr import LRRecModel
+from algorithm.rank.torch_model import TRAINING_SEED, seeded_model
 from tool.gen_recall_data import generate as generate_recall
 
 
@@ -162,16 +161,6 @@ def _train(model_class, model_type, users, candidates, feature_events, labels, c
         json.dumps(manifest, indent=2, sort_keys=True) + "\n")
 
 
-def _lightgbm_matrix(dataset, indices, batch_size=4096):
-    """Encode one deterministic dataset slice without exposing fitted internals."""
-    subset = Subset(dataset, np.asarray(indices, dtype=int).tolist())
-    features, labels = [], []
-    for users, candidates, batch_labels in DataLoader(subset, batch_size=batch_size):
-        features.append(np.concatenate((users.numpy(), candidates.numpy()), axis=1))
-        labels.append(batch_labels.numpy())
-    return np.concatenate(features), np.concatenate(labels)
-
-
 def _train_lightgbm(users, candidates, feature_events, labels, cutoff, stage,
                     min_auc, target_type="item", event_time="absolute"):
     """Train a binary LightGBM default artifact over the shared FeatureSpace."""
@@ -191,8 +180,8 @@ def _train_lightgbm(users, candidates, feature_events, labels, cutoff, stage,
     if not len(dataset) or dataset.positive_rate in (0.0, 1.0):
         raise ValueError("lightgbm training requires non-empty click and unclicked-expose labels")
     training, validation = dataset.split_indices(.2)
-    x_train, y_train = _lightgbm_matrix(dataset, training)
-    x_validation, y_validation = _lightgbm_matrix(dataset, validation)
+    x_train, y_train = dataset.matrix(training)
+    x_validation, y_validation = dataset.matrix(validation)
     model = LightGBMBinaryModel(
         n_estimators=300, learning_rate=.05, num_leaves=31,
         min_child_samples=50, random_state=TRAINING_SEED, deterministic=True, force_col_wise=True,

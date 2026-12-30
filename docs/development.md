@@ -32,10 +32,13 @@ when configured. Otherwise the root is `OPENREC_MODEL_ROOT`, the distribution's
 `openrec/model` when present, or `rec-algorithm/model`. Each root uses `rank/{scene}`. The default scene is `default`; directories
 are created on demand. Runtime cluster releases use a separate artifact volume.
 
-Build the wheel that `rank-engine` depends on:
+The wheel contains the `algorithm`, `spark`, and `tool` packages. Its version comes from
+[`VERSION`](../VERSION). Each build uses a fresh temporary directory to prevent deleted modules
+from reappearing in the next wheel.
 
 ```shell
-bash package.sh                              # -> dist/rec_algorithm-0.2.5-*.whl
+python -m pip install setuptools wheel
+bash package.sh                              # -> dist/rec_algorithm-<version>-*.whl
 ```
 
 ## Layout
@@ -48,9 +51,9 @@ bash package.sh                              # -> dist/rec_algorithm-0.2.5-*.whl
 | `algorithm/meta/` | table and column definitions — the source of truth for CSV headers |
 | `algorithm/structure/` | `ScoreItem`, JSON helpers |
 | `tool/` | dataset generation and recall dumping scripts |
-| `test/` | pytest suites, doubling as usage examples |
-| `jobs/spark/` | categorized recall/ranking/analytics jobs and shared Spark infrastructure; [extension guide](../jobs/spark/README.md) |
-| `publisher/` | Elasticsearch index publication |
+| `test/` | tests grouped by package, including `test/spark/publisher/` |
+| `spark/` | recall, ranking and analytics jobs, HTTP runner and shared Spark utilities. See the [extension guide](../spark/README.md) |
+| `spark/publisher/` | console-managed recall tables in `recall.py` and sequence embedding indexes in `embedding.py` |
 | `conf/` | cluster configuration examples |
 
 ## Generate data
@@ -79,7 +82,8 @@ already present:
 pytest -q test
 pytest -q test/algorithm/recall/test_item_cf_i2i.py
 pytest -q test/algorithm/rank/test_lr.py::test_train
-pytest -q test/jobs/spark/test_runner.py
+pytest -q test/spark/test_runner.py
+pytest -q test/spark/publisher test/test_packaging.py
 ```
 
 For the smallest recall-contract check, the merge test uses fixed sequences and needs neither Spark

@@ -10,7 +10,17 @@ Run the examples from the `rec-algorithm` root after [installing the dependencie
 `FMRecModel` reuses that exact feature vector and training/scoring contract while learning
 second-order interactions in a compact latent space.
 
+`algorithm.rank.dataset.EventDataSet` aligns event labels with their feature rows, selects
+the validation samples and fits the encoder on the training split. LR and FM use
+`algorithm.rank.torch_model.TorchRecModel` for training, scoring and checkpoint loading.
+LightGBM reads the same feature order and labels through `EventDataSet.matrix(indices)`.
+Both the bootstrap builder and the cluster trainer use this path.
+
 ```python
+from algorithm.feature.item_feature import ItemFeature
+from algorithm.feature.user_feature import UserFeature
+from algorithm.rank.lr import LRRecModel
+
 user_feature = UserFeature(users=users, events=events)
 item_feature = ItemFeature(items=items, events=events)
 

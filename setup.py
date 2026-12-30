@@ -1,9 +1,11 @@
-from setuptools import setup, find_packages
+from pathlib import Path
+
+from setuptools import find_packages, setup
 
 setup(
     name='rec-algorithm',
-    version='0.2.5',
-    packages=find_packages(),
+    version=Path(__file__).with_name("VERSION").read_text(encoding="utf-8").strip(),
+    packages=find_packages(include=("algorithm", "algorithm.*", "spark", "spark.*", "tool", "tool.*")),
     include_package_data=True,
     package_data={'algorithm.feature.definitions': ['*.json']},
     author='xsank',
@@ -20,7 +22,7 @@ setup(
     },
     entry_points={
         'console_scripts': [
-            'openrec-spark-recall=jobs.spark.recall.job:main',
+            'openrec-spark-recall=spark.recall.job:main',
         ],
     },
 )

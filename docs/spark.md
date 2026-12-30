@@ -12,29 +12,35 @@ second algorithm library: it reads the Hive entity contract, applies the same de
 scoring rules, writes versionable Parquet/Hive results, and can publish them to the online stores.
 
 ```text
-data-processor -> Hive ODS/DWD -> jobs.spark -> Hive/Parquet artifacts
+data-processor -> Hive ODS/DWD -> spark -> Hive/Parquet artifacts
                                             -> versioned Elasticsearch recall tables
                                             -> Elasticsearch embeddings
 ```
 
-Run with the cluster's Spark installation:
+Start the HTTP runner with `python -m spark.runner`. The HTTP routes, job parameters and
+`openrec-spark-recall` CLI are unchanged. For manual submissions, replace the old
+`jobs/spark/` script prefix with `spark/`. The two publishers now live in
+`spark.publisher.recall` and `spark.publisher.embedding`.
+
+Run the following from `/opt/openrec` in the runner image. The bundled ZIP contains
+the runtime modules and feature definitions needed on the driver and executors.
 
 ```shell
 spark-submit --master spark://spark-master:7077 \
-  --py-files dist/rec_algorithm-0.2.5-py3-none-any.whl \
-  jobs/spark/recall/job.py hot \
+  --py-files rec-algorithm.zip \
+  spark/recall/job.py hot \
   --event-table openrec.event_entity \
   --date 2026-08-18 --output-table openrec.recall_hot --size 2000 --publish
 
 spark-submit --master spark://spark-master:7077 \
-  --py-files dist/rec_algorithm-0.2.5-py3-none-any.whl \
-  jobs/spark/recall/job.py item_cf_i2i \
+  --py-files rec-algorithm.zip \
+  spark/recall/job.py item_cf_i2i \
   --event-table openrec.event_entity \
   --date 2026-08-18 --output-table openrec.recall_item_cf_i2i --size 20 --publish
 
 spark-submit --master spark://spark-master:7077 \
-  --py-files dist/rec_algorithm-0.2.5-py3-none-any.whl \
-  jobs/spark/recall/job.py item_seq_emb \
+  --py-files rec-algorithm.zip \
+  spark/recall/job.py item_seq_emb \
   --event-table openrec.event_entity \
   --date 2026-08-18 --output-table openrec.recall_item_seq_emb --vector-size 64 --publish \
   --es-password "$ELASTIC_PASSWORD" --es-ca-certs /path/to/ca.crt

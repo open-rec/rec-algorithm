@@ -40,11 +40,12 @@ jobs:
           cache-dependency-path: |
             requirements.txt
             setup.py
+            VERSION
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
-          python -m pip install -e ".[cluster]" pytest
+          python -m pip install -e ".[cluster]" pytest setuptools wheel
       - name: Check dependencies and test collection
         run: |
           python -m pip check

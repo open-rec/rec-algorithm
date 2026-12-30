@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import List, Optional
 
 import pandas as pd
-import numpy as np
 import torch
 from pydantic import BaseModel, Field
 
@@ -26,9 +25,11 @@ from algorithm.feature.context_feature import materialize_request_context
 from algorithm.feature.item_feature import ItemFeature
 from algorithm.feature.point_in_time import materialize_point_in_time_samples
 from algorithm.feature.user_feature import UserFeature
+from algorithm.rank.dataset import EventDataSet
 from algorithm.rank.fm import FMRecModel
 from algorithm.rank.lightgbm import LightGBMBinaryModel
-from algorithm.rank.lr import LRRecModel, TRAINING_SEED, seeded_model
+from algorithm.rank.lr import LRRecModel
+from algorithm.rank.torch_model import TRAINING_SEED, seeded_model
 from sklearn.metrics import roc_auc_score
 
 
@@ -157,12 +158,6 @@ def train_release(info: TrainingRequest, artifact_root):
             "lightgbm.txt" if model_type == "lightgbm" else "%s.pth" % model_type
         )
         feature_filename = "%s.features.json" % model_type
-        model_class = {"lr": LRRecModel, "fm": FMRecModel}.get(
-            model_type, LRRecModel
-        )
-        model_kwargs = (
-            {"factor_dim": info.factor_dim} if model_type == "fm" else {}
-        )
         if (dataset / "sample_users.jsonl").exists():
             sample_users = _read_records(dataset / "sample_users.jsonl")
             sample_items = _read_records(dataset / "sample_items.jsonl")
@@ -244,15 +239,11 @@ def train_release(info: TrainingRequest, artifact_root):
             if info.target_type == "item"
             else UserFeature(latest_items)
         )
-        rank_model = seeded_model(
-            model_class,
-            user_features,
-            item_features,
-            events,
+        sample_inputs = dict(
+            user_feature=user_features,
+            item_feature=item_features,
+            events=events,
             feature_space=space,
-            scene=info.scene,
-            model_file=staging / model_filename,
-            feature_file=staging / feature_filename,
             target_type=info.target_type,
             sample_users=sample_users,
             sample_items=sample_items,
@@ -260,63 +251,50 @@ def train_release(info: TrainingRequest, artifact_root):
             sample_contexts=sample_contexts,
             sample_interactions=sample_interactions,
             validation_ratio=info.validation_ratio,
-            **({"model_type": "lightgbm"} if model_type == "lightgbm" else {}),
-            **model_kwargs,
         )
-        if not len(rank_model.dataset):
+        if model_type == "lightgbm":
+            samples = EventDataSet(**sample_inputs)
+        else:
+            model_class = {"lr": LRRecModel, "fm": FMRecModel}[model_type]
+            model_kwargs = {"factor_dim": info.factor_dim} if model_type == "fm" else {}
+            rank_model = seeded_model(
+                model_class,
+                scene=info.scene,
+                model_file=staging / model_filename,
+                feature_file=staging / feature_filename,
+                **sample_inputs,
+                **model_kwargs,
+            )
+            samples = rank_model.dataset
+        if not len(samples):
             raise ValueError(
                 "rank training produced no labelled samples "
                 "after entity filtering"
             )
-        if rank_model.dataset.positive_rate in (0.0, 1.0):
+        if samples.positive_rate in (0.0, 1.0):
             raise ValueError(
                 "rank training requires both click and expose labels"
             )
-        train_indices, validation_indices = rank_model.dataset.split_indices(
-            info.validation_ratio
-        )
         lightgbm_estimators = None
         if model_type == "lightgbm":
-            matrix = np.stack(
-                [
-                    np.concatenate((user.numpy(), item.numpy()))
-                    for user, item, _ in rank_model.dataset
-                ]
-            )
-            labels = rank_model.dataset._label_values
+            train_indices, validation_indices = samples.split_indices()
+            x_train, y_train = samples.matrix(train_indices)
+            x_validation, y_validation = samples.matrix(validation_indices)
             lightgbm_estimators = max(50, info.epochs * 100)
             lightgbm_model = LightGBMBinaryModel(
                 n_estimators=lightgbm_estimators, n_jobs=threads,
                 random_state=TRAINING_SEED, deterministic=True, force_col_wise=True,
             )
-            validation = None
-            if len(validation_indices):
-                validation = (
-                    matrix[validation_indices],
-                    labels[validation_indices],
-                    None,
-                )
-            lightgbm_model.fit(
-                matrix[train_indices],
-                labels[train_indices],
-                validation=validation,
-            )
-            predictions = (
-                lightgbm_model.predict_proba(matrix[validation_indices])
-                if len(validation_indices)
-                else None
-            )
+            validation = (x_validation, y_validation, None) if len(y_validation) else None
+            lightgbm_model.fit(x_train, y_train, validation=validation)
             auc = (
-                roc_auc_score(labels[validation_indices], predictions)
-                if predictions is not None
-                and len(set(labels[validation_indices].tolist())) > 1
-                else None
+                roc_auc_score(y_validation, lightgbm_model.predict_proba(x_validation))
+                if len(set(y_validation.tolist())) > 1 else None
             )
             lightgbm_model.save(staging / model_filename)
-            rank_model.dataset.feature_space.save(staging / feature_filename)
+            samples.feature_space.save(staging / feature_filename)
             training_samples = len(train_indices)
             validation_samples = len(validation_indices)
-            model_dim = rank_model.dataset.feature_dim
         else:
             training, validation = rank_model._split(
                 val_ratio=info.validation_ratio, seed=TRAINING_SEED
@@ -330,7 +308,7 @@ def train_release(info: TrainingRequest, artifact_root):
             rank_model.save()
             training_samples = len(training)
             validation_samples = len(validation) if validation is not None else 0
-            model_dim = rank_model.model.dim
+        model_dim = samples.feature_dim
         if auc is None:
             raise ValueError("AUC is undefined for validation data")
         if auc is not None and auc < info.min_auc:
@@ -358,7 +336,7 @@ def train_release(info: TrainingRequest, artifact_root):
             exported.to_csv(staging / filename, index=False)
         feature_bytes = (staging / feature_filename).read_bytes()
         feature_sha256 = hashlib.sha256(feature_bytes).hexdigest()
-        feature_space = rank_model.dataset.feature_space
+        feature_space = samples.feature_space
         manifest = {
             "model_sha256": hashlib.sha256(
                 (staging / model_filename).read_bytes()
@@ -406,8 +384,8 @@ def train_release(info: TrainingRequest, artifact_root):
             "input_dim": model_dim,
             "metrics": {
                 "auc": auc,
-                "positive_rate": rank_model.dataset.positive_rate,
-                "samples": len(rank_model.dataset),
+                "positive_rate": samples.positive_rate,
+                "samples": len(samples),
                 "input_labels": info.input_label_count,
                 "constructed_labels": info.constructed_label_count,
                 "spark_materialized_labels": info.materialized_label_count,
@@ -417,7 +395,7 @@ def train_release(info: TrainingRequest, artifact_root):
                         if info.constructed_label_count is not None
                         else info.input_label_count
                     )
-                    - len(rank_model.dataset)
+                    - len(samples)
                 ),
                 "history_rows": info.history_row_count,
                 "materialization_seconds": info.materialization_seconds,

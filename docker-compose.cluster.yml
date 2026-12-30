@@ -28,7 +28,7 @@ services:
     restart: unless-stopped
     cpus: ${RANK_RUNNER_CPUS:-4}
     mem_limit: ${RANK_RUNNER_MEMORY:-8g}
-    command: ["python3", "-m", "jobs.spark.runner"]
+    command: ["python3", "-m", "spark.runner"]
     environment:
       SPARK_MASTER_URL: spark://spark-master:7077
       ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-openrec-es-password}

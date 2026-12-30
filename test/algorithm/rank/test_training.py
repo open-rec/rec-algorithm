@@ -182,7 +182,7 @@ def test_json_records_preserve_numeric_time_features(tmp_path, partitioned):
 
 def test_training_initialization_is_seeded_without_advancing_the_callers_rng():
     import torch
-    from algorithm.rank.lr import seeded_model
+    from algorithm.rank.torch_model import seeded_model
 
     before = torch.get_rng_state()
     first = seeded_model(torch.nn.Linear, 4, 2)
@@ -191,3 +191,28 @@ def test_training_initialization_is_seeded_without_advancing_the_callers_rng():
     second = seeded_model(torch.nn.Linear, 4, 2)
     assert torch.equal(first.weight, second.weight)
     assert torch.equal(first.bias, second.bias)
+
+
+def test_lightgbm_release_uses_samples_without_initializing_a_torch_model(tmp_path, monkeypatch):
+    pytest.importorskip("lightgbm")
+    dataset = tmp_path / "training" / "run"
+    dataset.mkdir(parents=True)
+    rows = range(10)
+    for name, frame in {
+        "events": [{"user_id": "u", "item_id": "i", "time": i,
+                    "type": "click" if i % 2 else "expose"} for i in rows],
+        "sample_users": [{"id": "u", "age": 20 + i} for i in rows],
+        "sample_items": [{"id": "i", "weight": i + 1} for i in rows],
+    }.items():
+        pd.DataFrame(frame).assign(_sample_id=rows).to_json(
+            dataset / (name + ".jsonl"), orient="records", lines=True,
+        )
+    monkeypatch.setattr(trainer, "seeded_model", lambda *a, **kw: pytest.fail("unexpected torch model"))
+    request = training_request(dataset).model_copy(update={
+        "model_type": "lightgbm", "epochs": 1,
+        "feature_selection": {"user": ["user.age"], "candidate": ["item.weight"]},
+    })
+    manifest = trainer.train_release(request, tmp_path / "releases")
+    assert manifest["metrics"]["training_samples"] == 8
+    assert manifest["metrics"]["validation_samples"] == 2
+    assert manifest["model"] == "lightgbm.txt"
