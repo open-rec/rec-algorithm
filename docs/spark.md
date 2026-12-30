@@ -4,6 +4,13 @@
 
 Run the examples from the `rec-algorithm` root after [installing the dependencies](development.md#install) for your workload.
 
+## Training image
+
+The distribution workspace selects `OPENREC_TRAINING_DEVICE=cpu`. The CPU build
+uses an isolated Python environment at `/opt/conda` and leaves Spark's own Python
+packages in place. The original CUDA build stage remains the source default.
+The Cluster `--gpu` flag selects GPU inference independently of offline training.
+
 ## Execution modes
 
 Local mode remains the fast feedback path: existing classes under `algorithm/` accept pandas

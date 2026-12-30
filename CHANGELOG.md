@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.8 — 2026-12-30
+
+- Run offline CPU training in a separate Python environment on the Spark driver. Keep the interpreter used by Spark workers unchanged.
+- Select the CPU or CUDA build stage through `TRAINING_DEVICE`. The starter workspace selects CPU.
+- Use CPU PyTorch for algorithm tests and retain the Spark and feature contract checks.
+
 ## 0.2.7 — 2026-12-30
 
 - Group recall jobs, ranking samples, analytics and Elasticsearch publication under `spark`. Share snapshot loading and Spark submission helpers.
